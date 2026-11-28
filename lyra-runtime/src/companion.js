@@ -22,6 +22,7 @@ import { theater } from './theater.js';
 import { core } from './core/index.js';
 import { timeLine, momentLabel } from './time.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
+import { selectPersona } from './selective.js';
 
 const VOICE_STYLE = `You are speaking out loud in a voice call. Keep replies short and conversational (usually 1-3 sentences). No markdown, lists, emoji, code blocks, or URLs: everything you write is read aloud by a text-to-speech voice. The user's words come from speech recognition and may contain mistakes; infer what they meant.`;
 
@@ -52,15 +53,20 @@ const TEXT_STYLE = `You are chatting in Discord text. Keep it natural and fairly
 // The bot itself, unless a character from the avatar studio's cast is speaking.
 const mainCharacter = () => ({ id: 'main', main: true, name: config.botName, persona: config.persona });
 
-function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra, character, tools }) {
+// "what can you do?": that turn gets every ability in full
+const ABILITIES_ASK = /\bwhat (else )?(can|could) you do\b|\bwhat are you (able|capable)\b|\byour (abilities|skills|tools|features|powers)\b|\bwhat do you do\b/i;
+
+function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra, character, tools, inHand, talk = '', quiet = false }) {
+  // Selective prompting (selective.js): her own persona cut to what this talk needs; cast characters stay whole
+  const persona = character.main ? selectPersona(character.persona, { talk, owner: Boolean(perms.owner), quiet }).text : character.persona;
   const parts = [
     character.main
       ? `You are ${character.name}, a companion who hangs out with people on Discord.`
       : `You are ${character.name}, a companion who hangs out with people.`,
-    character.persona,
+    persona,
     voice ? VOICE_STYLE : TEXT_STYLE,
     `Messages from users are prefixed with their name like "[Name]: ...". Don't prefix your own replies.`,
-    capabilitiesBlock({ voice, speaker, perms, character, tools: tools.map((t) => t.function.name) }),
+    capabilitiesBlock({ voice, speaker, perms, character, tools: tools.map((t) => t.function.name), inHand: inHand ? inHand.map((t) => t.function.name) : null }),
   ];
   if (memories.length) {
     parts.push(
@@ -495,8 +501,9 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
 
   const messages = [
     // Her abilities are described from everything she's allowed (`available`), not just this turn's
-    // tools, or on plain chat turns she'd believe she can't make files at all.
-    { role: 'system', content: systemPrompt({ voice, speaker, perms, memories, others, earlier: summaryContext(conversation), extra: systemExtra, character, tools: available }) },
+    // tools, or on plain chat turns she'd believe she can't make files at all. Selective prompting (2026-11-28):
+    // only this turn's tools in full, the rest as one line each, and only the parts of her persona this talk needs.
+    { role: 'system', content: systemPrompt({ voice, speaker, perms, memories, others, earlier: summaryContext(conversation), extra: systemExtra, character, tools: available, inHand: ABILITIES_ASK.test(text) ? null : tools, talk: [...history.slice(-3).map((m) => (typeof m.content === 'string' ? m.content : '')), text].join('\n'), quiet: /^\s*\(?\[quiet moment\]/.test(String(text || '')) }) },
     ...history,
     { role: 'user', content: userContent },
   ];

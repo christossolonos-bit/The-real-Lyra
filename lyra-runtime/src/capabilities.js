@@ -175,8 +175,23 @@ const CAPABILITIES = [
   },
 ];
 
+// one short line for an ability she has but isn't holding this turn ("Use git on your owner's projects with the git tool")
+function label(text) {
+  const t = String(text).replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  const cut = t.match(/^(.{20,160}?)[.:;,](\s|$)/);
+  return cut ? cut[1] : t.slice(0, 140);
+}
+
+// Selective prompting (2026-11-28): the full how-to only for the tools in her hands this turn (ctx.inHand); the
+// rest of what she can do as one short line each, so she still knows she can (and asks for it with request_tool).
+// Without ctx.inHand (someone asked what she can do), everything in full.
 export function capabilitiesBlock(ctx) {
-  const lines = CAPABILITIES.filter((c) => c.when(ctx)).map((c) => `- ${c.text(ctx)}`);
+  const all = CAPABILITIES.filter((c) => c.when(ctx));
+  const inHand = ctx.inHand ? { ...ctx, tools: ctx.inHand } : null;
+  const full = inHand ? all.filter((c) => c.when(inHand)) : all;
+  const lines = full.map((c) => `- ${c.text(ctx)}`);
+  const others = all.filter((c) => !full.includes(c)).map((c) => label(c.text(ctx)));
+  if (others.length) lines.push(`- Also, when someone asks for it: ${others.join('; ')}.`);
   if (!lines.length) return '';
   return (
     `What you're able to do (background for you, not part of your personality): don't list or bring up these abilities ` +
