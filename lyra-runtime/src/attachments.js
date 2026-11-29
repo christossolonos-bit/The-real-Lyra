@@ -369,13 +369,18 @@ async function documentsTool({ action, id = 0, name = '', query = '', part = 0, 
 }
 
 // a kept photo (or a PDF's first page) looked at with a prompt of the caller's (daily.js reads schedules with it)
-export async function lookAtKept(id, prompt, maxTokens = 600) {
+// prepare: optional (buffer) => { buffer, mime } to clean the picture up first (daily.js straightens and enlarges rotas)
+export async function lookAtKept(id, prompt, maxTokens = 600, prepare = null) {
   const list = index();
   const doc = list.find((d) => d.id === Number(id)) || [...list].reverse().find((d) => d.kind === 'image' || d.kind === 'pdf');
   if (!doc) throw new Error('no photo to look at');
   const file = doc.kind === 'image' ? path.join(DOCS, doc.file) : pagePicture(doc.id, 1);
   if (!existsSync(file)) throw new Error('that picture is no longer on this PC');
-  return vision(prompt, readFileSync(file), doc.kind === 'image' ? doc.mime || 'image/jpeg' : 'image/jpeg', maxTokens);
+  let buf = readFileSync(file), mime = doc.kind === 'image' ? doc.mime || 'image/jpeg' : 'image/jpeg';
+  if (prepare) {
+    try { ({ buffer: buf, mime } = await prepare(buf, mime)); } catch (e) { console.warn('[look] prepare failed, using the photo as is:', e.message); }
+  }
+  return vision(prompt, buf, mime, maxTokens);
 }
 
 // Look at a kept photo or a PDF page again, with his question in mind

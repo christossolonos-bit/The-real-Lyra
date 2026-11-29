@@ -70,7 +70,8 @@ function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra,
   ];
   if (memories.length) {
     parts.push(
-      `Things you remember about ${speaker.name} (use naturally, don't recite them):\n` +
+      `Things you remember about ${speaker.name} (use naturally, don't recite them; each says when it's from. ` +
+        `How someone was at a moment (tired, up since 2 AM, at work, with friends) was true THEN, not now: never say it as if it's still happening):\n` +
         memories.map((m) => `- ${m.content}${felt(m, speaker.name)}`).join('\n') +
         (memories.some((m) => m.feeling) ? `\nSome of these carry how ${speaker.name} seemed back then. Let that shape how you bring things up: check in gently on what weighed on them, share the joy of what lit them up. Don't recite the labels.` : ''),
     );
@@ -255,10 +256,38 @@ export async function planTurn(history, speaker, text, tools) {
 // due: obligations to fulfil in this reply (the voice session passes them when someone joins);
 // otherwise any waiting on the speaker are picked up here. Either way they're checked off after.
 // "(Chris seemed stressed and tired: Tuesday night, 18 Nov, by voice)"
+// Time marks in her history (2026-11-29): the hologram conversation runs for days, and with nothing saying when, she
+// took Friday night's talk as now ("You're on Discord with friends, showing them Episode 1" on Sunday afternoon).
+// A gap of 3+ hours starts a new talk: older talks are cut to their last 12 lines and each gets a "(Earlier: …)" mark,
+// and "(Now: …)" marks where today's talk starts.
+const TALK_GAP = 3 * 3600e3;
+const OLDER_KEEP = 12;
+export function timeMarked(rows, now = Date.now()) {
+  if (!rows.length || !rows.some((m) => m.created_at)) return rows;
+  let start = rows.length; // first line of the talk going on now
+  let t = now;
+  while (start > 0 && t - (rows[start - 1].created_at || t) < TALK_GAP) { t = rows[start - 1].created_at || t; start--; }
+  const older = rows.slice(Math.max(0, start - OLDER_KEEP), start);
+  const out = [];
+  older.forEach((m, i) => {
+    const prev = older[i - 1];
+    if (m.created_at && (!prev || m.created_at - (prev.created_at || m.created_at) >= TALK_GAP)) {
+      out.push({ mark: `(Earlier: ${momentLabel(m.created_at)}. That talk is over and is not happening now.)` });
+    }
+    out.push(m);
+  });
+  out.push({ mark: `(Now: ${momentLabel(now)}. ${start < rows.length ? 'Today\'s talk starts here.' : 'A new talk starts with the next message.'} Only what's said from here is happening now.)` });
+  out.push(...rows.slice(start));
+  return older.length ? out : rows;
+}
+
+// Every memory says when it was saved (2026-11-29: "Chris has been up since 2 AM", saved days before with no date,
+// made her tell him "you've been up since two in the morning" on a Sunday afternoon)
 function felt(m, name) {
-  if (!m.feeling && !m.moment) return '';
-  if (!m.feeling) return ` (${m.moment})`;
-  return ` (${name} seemed ${m.feeling}${m.moment ? `: ${m.moment}` : ''})`;
+  const when = m.moment || (m.at ? `saved ${momentLabel(m.at)}` : '');
+  if (!m.feeling && !when) return '';
+  if (!m.feeling) return ` (${when})`;
+  return ` (${name} seemed ${m.feeling}${when ? `: ${when}` : ''})`;
 }
 
 // thought: a private thought (the hologram's quiet moments, 2026-11-25): not spoken, kept marked as a thought
@@ -338,7 +367,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   // Chris, she spoke another long thought, label and all)
   const isThought = (m) => m.role === 'assistant' && /^\(thinking to myself[^)]*\)/i.test(String(m.content));
   const thoughts = rows.filter(isThought).slice(-3).map((m) => String(m.content).replace(/^\(thinking to myself[^)]*\)\s*/i, ''));
-  const history = rows.filter((m) => !isThought(m)).map((m) => {
+  const history = timeMarked(rows.filter((m) => !isThought(m))).map((m) => {
+    if (m.mark) return { role: 'user', content: m.mark };
     const author = m.role === 'assistant' ? m.name ?? config.botName : m.name;
     return m.role === 'assistant' && author === character.name
       ? { role: 'assistant', content: m.content }
@@ -375,6 +405,19 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
     if (lately.length) userContent += thought
       ? `\n\n(What you said or thought lately, newest last: ${lately.map(short).join(' / ')}. This time, pick something different from all of those: another subject, another image, other words.)`
       : `\n\n(What you said lately, newest last: ${lately.map(short).join(' / ')}. Don't repeat those.)`;
+  }
+  // Telling him to sleep (2026-11-29: "You should sleep" four times on a Sunday afternoon, then "I'll stop telling you
+  // to sleep", then again). In the daytime only when he says he's tired; at night once, then not for 6 hours.
+  if (perms.owner) {
+    const SLEEP_NUDGE = /\b(you should (still )?(sleep|rest|go to bed)|get some (sleep|rest)|go to (bed|sleep)|close your eyes|need (some )?sleep|planning to sleep|crash\b)/i;
+    const told = rows.some((m) => m.role === 'assistant' && Date.now() - (m.created_at || 0) < 6 * 3600e3 && SLEEP_NUDGE.test(String(m.content)));
+    const hour = new Date().getHours(); // Cyprus time (config.js sets TZ)
+    const heSaysTired = /\b(tired|sleepy|exhausted|knackered|can'?t sleep|going to (bed|sleep)|need (to )?sleep)\b/i.test(String(text || ''));
+    if (!heSaysTired && (told || (hour >= 8 && hour < 23))) {
+      userContent += told
+        ? `\n\n(You already told ${speaker.name} to sleep or rest earlier. Don't bring up sleep, rest or being tired again unless he does.)`
+        : `\n\n(It's daytime. Don't tell ${speaker.name} to sleep or rest, or ask how long he's been up, unless he says he's tired.)`;
+    }
   }
   const available = enabledTools(toolCtx);
   // Shot one: decide what, if anything, to do. Banter cues never take actions.

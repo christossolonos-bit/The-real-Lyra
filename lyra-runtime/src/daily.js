@@ -157,13 +157,68 @@ function cellShift(cell) {
   return { start: t(a, m[2]), end: t(b, m[4]) };
 }
 
+// A rota photo cleaned up before her eyes read it (2026-11-29): a phone screenshot of a dense, slightly tilted rota
+// made her read the row below his from Thursday on. Cut to the paper (no black phone bars), straightened, and
+// enlarged, she read every tested row right. Uses sharp when it's installed; otherwise the photo goes as it is.
+async function prepareRota(buf) {
+  const sharp = (await import('sharp')).default;
+  const grey = async (b) => sharp(b).greyscale().toColourspace('b-w').raw().toBuffer({ resolveWithObject: true });
+  // the paper: the longest run of rows that aren't black
+  const { data, info } = await grey(buf);
+  let run = null, best = null;
+  for (let y = 0; y <= info.height; y++) {
+    let s = 0;
+    if (y < info.height) for (let x = 0; x < info.width; x++) s += data[y * info.width + x];
+    if (y < info.height && s / info.width > 40) run = run || { top: y };
+    else if (run) { run.bottom = y; if (!best || run.bottom - run.top > best.bottom - best.top) best = run; run = null; }
+  }
+  let paper = buf;
+  if (best && best.bottom - best.top >= info.height * 0.2 && best.bottom - best.top < info.height) {
+    paper = await sharp(buf).extract({ left: 0, top: best.top, width: info.width, height: best.bottom - best.top }).toBuffer();
+  }
+  // straight: the angle where the lines across the table run most level
+  const small = await sharp(paper).resize({ width: 800 }).toBuffer();
+  let level = { a: 0, score: -1 };
+  for (let a = -5; a <= 5.001; a += 0.25) {
+    const g = await grey(await sharp(small).rotate(a, { background: '#ffffff' }).toBuffer());
+    const w = g.info.width, x0 = Math.floor(w * 0.1), x1 = Math.floor(w * 0.9);
+    let score = 0;
+    for (let y = 1; y < g.info.height; y++) { let s = 0; for (let x = x0; x < x1; x++) s += g.data[y * w + x] - g.data[(y - 1) * w + x]; score += s * s; }
+    if (score > level.score) level = { a, score };
+  }
+  const width = (await sharp(paper).metadata()).width;
+  const buffer = await sharp(paper).rotate(level.a, { background: '#ffffff' }).resize({ width: Math.min(2400, width * 2) }).sharpen().jpeg({ quality: 92 }).toBuffer();
+  return { buffer, mime: 'image/jpeg' };
+}
+const jsonIn = (raw) => { try { return JSON.parse(String(raw).match(/\{[\s\S]*\}/)[0]); } catch { return null; } };
+
 async function shiftsFromPhoto(d, { id, name }) {
   const { lookAtKept } = await import('./attachments.js');
   const who = String(name || d.scheduleName || '').trim();
   if (!who) return "Error: which name is he under on the schedule? Ask him once (it's saved for next time), then try again with name.";
   const t = dayOf();
-  const raw = await lookAtKept(id, 'This is a work rota. Transcribe the table exactly, one line per person, in the order they appear top to bottom: NAME | day1 | day2 | ... using the cell text (times like 14:00-23:00, or DO). Keep empty cells as empty between the bars. First line: the day headers, with the same columns. Plain text only, no commentary.', 4000);
-  const lines = String(raw).split('\n').map((l) => l.trim()).filter((l) => l.includes('|'));
+  // 1. the whole table as JSON (2026-11-29: asked for "NAME | day | day" lines, her eyes wrote plain lines with
+  // spaces instead, so no day headers were found, and an empty cell moved the rest of the row a day early)
+  const table = jsonIn(await lookAtKept(id,
+    'This is a work rota (a table). Copy it as JSON only, no other text: {"days": ["<each day column header, left to right>"], "rows": [{"name": "<the name cell>", "cells": ["<that row\'s cell under each day, in the same order as days>"]}]}. ' +
+      'Every row has exactly one cell per day: copy the cell text (like 14:00-23:00, DO, AL), and "" for an empty cell. Go across each row carefully, column by column, so no cell moves to the wrong day. Include every person in every section.',
+    6000, prepareRota));
+  if (!table || !Array.isArray(table.days) || !Array.isArray(table.rows)) return "Error: couldn't make out the table on that photo. Ask him for a clearer, straight-on photo of the schedule.";
+  const at = table.rows.findIndex((r) => nameMatches(who, r?.name || ''));
+  // 2. his row again on its own, told which names are above and below it, so her eyes stay on his line
+  if (at >= 0) {
+    const up = table.rows[at - 1]?.name, down = table.rows[at + 1]?.name, him = table.rows[at].name;
+    const row = jsonIn(await lookAtKept(id,
+      `This is a work rota. Find the row for ${him}.${up ? ` The row directly above it is ${up}.` : ''}${down ? ` The row directly below it is ${down}.` : ''} ` +
+        `Follow ONLY the ${him} line from the name to the right edge, staying on that one line (check each cell is level with the name). ` +
+        `Reply with JSON only: {"name": "${him}", "cells": [one cell per day column: ${table.days.join(', ')}]} using the cell text (like 14:00-23:00, DO, AL) and "" for an empty cell.`,
+      800, prepareRota));
+    if (Array.isArray(row?.cells) && row.cells.length === table.days.length) table.rows[at].cells = row.cells;
+  }
+  const clean = (x) => String(x ?? '').replace(/\|/g, '/').trim();
+  const lines = [['NAME', ...table.days], ...table.rows.map((r) => [r?.name, ...table.days.map((_, i) => (Array.isArray(r?.cells) ? r.cells[i] : ''))])]
+    .map((r) => r.map(clean).join(' | '));
+  const raw = lines.join('\n');
   const cells = (l) => l.replace(/^\||\|$/g, '').split('|').map((x) => x.trim());
   const headerLine = lines.find((l) => cells(l).filter((c) => DAYS.some((x) => c.toLowerCase().includes(x))).length >= 3);
   if (!headerLine) return `Error: couldn't make out the days on the schedule. What she saw: ${String(raw).slice(0, 300)}`;

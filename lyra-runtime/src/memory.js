@@ -105,7 +105,7 @@ const q = {
   ),
   countAfter: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation = ? AND id > ?'),
   recentWithIds: db.prepare(
-    'SELECT id, role, user_id, name, content, tools FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?',
+    'SELECT id, role, user_id, name, content, tools, created_at FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?',
   ),
   addSummary: db.prepare(
     'INSERT INTO summaries (conversation, level, content, last_message_id, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -120,7 +120,7 @@ const q = {
   allSummaries: db.prepare('SELECT * FROM summaries WHERE conversation = ? ORDER BY id DESC'),
   addMemory: db.prepare('INSERT INTO memories (user_id, content, embedding, created_at) VALUES (?, ?, ?, ?)'),
   addMemoryFelt: db.prepare('INSERT INTO memories (user_id, content, embedding, created_at, feeling, moment, kind) VALUES (?, ?, ?, ?, ?, ?, ?)'),
-  userMemories: db.prepare('SELECT id, content, embedding, feeling, moment, kind FROM memories WHERE user_id = ?'),
+  userMemories: db.prepare('SELECT id, content, embedding, feeling, moment, kind, created_at FROM memories WHERE user_id = ?'),
   listMemories: db.prepare('SELECT id, content, created_at, feeling, moment, kind FROM memories WHERE user_id = ? ORDER BY id'),
   deleteMemory: db.prepare('DELETE FROM memories WHERE id = ? AND user_id = ?'),
   deleteAllMemories: db.prepare('DELETE FROM memories WHERE user_id = ?'),
@@ -265,8 +265,22 @@ export function summaries(conversation) {
 
 // ---- Long-term: facts about each user, retrieved by semantic similarity ----
 
+// How someone was at one moment, not a lasting fact (2026-11-29): "Chris has been up since 2 AM", saved on a
+// Wednesday night, came back for days, and she kept telling him to sleep on a Sunday afternoon. Worse, her own
+// "you've been up since 2 AM" got saved again as "Chris has been awake since 2 AM and it is now 5:41 PM".
+// The memory prompt already says to skip these; the model saves them anyway, so code keeps them out.
+const MOMENTARY = new RegExp(
+  '\\b(up since|awake since|been (up|awake) (for|all)|(it is|it\'s) now (almost |about |around )?\\d|just past (one|two|three|four|five|six|\\d)|' +
+    '(is|was|seemed|seems|looks?|looked|feels?|felt|sounds?|sounded) (very |really |so |a bit )?(tired|exhausted|sleepy|drowsy)|hasn\'?t slept|' +
+    '(get|getting) some (sleep|rest)|go to (bed|sleep)|drink (some )?water|told (him |chris )?to (sleep|rest)|reminded .{0,40}\\b(sleep|rest|water)\\b|' +
+    'at (almost |about |around )?(\\d{1,2}|one|two|three|four|five)( ?(a\\.?m\\.?|in the morning)))',
+  'i',
+);
+export const isMomentary = (text) => MOMENTARY.test(String(text || ''));
+const MOMENT_KEEP = 12 * 3600e3; // from today: still useful ("he just got home from a long shift")
+
 export async function recall(userId, query) {
-  const rows = q.userMemories.all(userId);
+  const rows = q.userMemories.all(userId).filter((r) => !isMomentary(r.content) || Date.now() - (r.created_at || 0) < MOMENT_KEEP);
   if (!rows.length) return [];
   let qv;
   try {
@@ -275,7 +289,7 @@ export async function recall(userId, query) {
     return []; // embedder down
   }
   return rows
-    .map((r) => ({ id: r.id, content: r.content, feeling: r.feeling || null, moment: r.moment || null, kind: r.kind || 'fact', score: cosine(qv, JSON.parse(r.embedding)) }))
+    .map((r) => ({ id: r.id, content: r.content, feeling: r.feeling || null, moment: r.moment || null, kind: r.kind || 'fact', at: r.created_at || null, score: cosine(qv, JSON.parse(r.embedding)) }))
     .filter((r) => r.score >= config.memory.minScore)
     .sort((a, b) => b.score - a.score)
     .slice(0, config.memory.topK);
@@ -286,7 +300,8 @@ export async function recall(userId, query) {
 // A near-duplicate that now comes with a feeling the old one lacked gets the feeling added.
 export async function remember(userId, items) {
   if (!items.length) return [];
-  const list = items.map((f) => (typeof f === 'string' ? { text: f } : f));
+  const list = items.map((f) => (typeof f === 'string' ? { text: f } : f)).filter((f) => !isMomentary(f.text));
+  if (!list.length) return [];
   const facts = list.map((f) => f.text);
   let vectors;
   try {
