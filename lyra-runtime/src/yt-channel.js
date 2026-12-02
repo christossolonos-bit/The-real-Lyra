@@ -262,8 +262,22 @@ let checkHook = null;
 export function startYoutube({ draft, dm, captions = captionsText }) {
   let busy = false;
   // asked = he asked for it (Check now / "check my comments"): recent comments too, not only new ones
+  // A dead sign-in (2026-12-02): Google ends a Testing-mode sign-in after 7 days, and she then failed every 15 minutes
+  // (95 errors). Now she tells him once and waits until he signs in again (a new refresh token in token.json).
+  let deadToken = null;
   const tick = async (asked = false) => {
     if (busy || !signedIn()) return 'Not set up yet: she isn\'t signed in to YouTube.';
+    const tokenNow = readJson(TOKEN, {})?.refresh_token;
+    if (deadToken && tokenNow === deadToken) return 'Error: her YouTube sign-in expired. He needs to run Sign in Lyra YouTube.bat again; she checks again by herself after that.';
+    deadToken = null;
+    try { await accessToken(); } catch (err) {
+      if (/expired|revoked|invalid_grant/i.test(err.message)) {
+        deadToken = tokenNow;
+        activity('error', { where: 'youtube', message: err.message });
+        try { await dm('My YouTube sign-in ran out, so I can\'t check your comments. Run "Sign in Lyra YouTube.bat" and sign in with my account again, and I\'ll pick it up by myself.'); } catch {}
+        return `Error: ${err.message}`;
+      }
+    }
     const want = load();
     if (!want.channel?.id && want.wantChannel) {
       try { await setChannel(want.wantChannel); } catch (err) { activity('error', { where: 'youtube', message: `channel ${want.wantChannel}: ${err.message}` }); return `Error: ${err.message}`; }
