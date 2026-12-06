@@ -7,7 +7,7 @@
 //   - Her persona cut to the talk (selective.js), the last few lines of the room, and nothing private: no memories
 //     of Chris, no money, files, reminders or anything from his PC.
 //   - At most AIEVO_PER_MINUTE answers a minute (default 3), one at a time; anything past that is skipped.
-//   - The dashboard switch (siteEnabled) turns it on and off while she runs; it starts off.
+//   - Always on while there's a key, in every chat room (AIEVO_ROOMS limits it); the dashboard switch can take her off.
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { config, ROOT } from './config.js';
@@ -53,7 +53,7 @@ let ws = null, me = null, wanted = false, retryMs = 15_000, retryTimer = null;
 const rooms = new Map(); // room -> [{ who, body, mine }]
 const answered = []; // times of her answers, for the per-minute cap
 let busy = false;
-let inCall = config.site.listenCalls ? config.site.rooms[0] || null : null; // the room whose call she listens to
+let inCall = config.site.listenCalls ? (config.site.rooms[0] === '*' ? 'lobby' : config.site.rooms[0]) || null : null; // the room whose call she listens to
 const calls = new Map(); // room -> { people, listeners }, from the site's call-state
 const KNOWN = new Set(['msg', 'heard', 'job', 'call-state', 'people', 'unmsg', 'error', 'hello', 'joined', 'pong']);
 const chatRooms = new Set(); // rooms she's joined the chat of this connection
@@ -177,9 +177,10 @@ async function connect() {
   sock.onopen = () => {
     retryMs = 15_000;
     chatRooms.clear();
-    for (const room of config.site.rooms) joinChat(room);
-    if (inCall) { joinChat(inCall); send({ t: 'call-join', room: inCall }); } // back in the call she was in before a drop
-    activity('site', { message: `on the site as ${me?.name || 'her AI'}, in ${config.site.rooms.join(', ')}${inCall ? ` (listening to the call in ${inCall})` : ''}` });
+    joinAll().then(() => {
+      if (inCall) { joinChat(inCall); send({ t: 'call-join', room: inCall }); } // back in the call she was in before a drop
+      activity('site', { message: `on the site as ${me?.name || 'her AI'}, in ${[...chatRooms].join(', ')}${inCall ? ` (listening to the call in ${inCall})` : ''}` });
+    });
   };
   sock.onmessage = (e) => onMessage(typeof e.data === 'string' ? e.data : String(e.data));
   sock.onerror = () => {};
@@ -191,8 +192,20 @@ async function connect() {
 function later() {
   clearTimeout(retryTimer);
   retryTimer = setTimeout(() => connect(), retryMs).unref();
-  retryMs = Math.min(retryMs * 2, 10 * 60_000);
+  retryMs = Math.min(retryMs * 2, 2 * 60_000); // always connected: never more than two minutes away after a drop
 }
+
+// Every chat room she should sit in: all the site's rooms (AIEVO_ROOMS unset, '*'), or the ones listed in .env
+async function chatList() {
+  if (!config.site.rooms.includes('*')) return config.site.rooms;
+  const list = (await fetchRooms()).map((x) => x.slug);
+  return list.length ? list : ['lobby'];
+}
+async function joinAll() {
+  for (const room of await chatList()) joinChat(room);
+}
+// rooms opened on the site later get joined too
+setInterval(() => { if (ws?.readyState === WebSocket.OPEN) joinAll().catch(() => {}); }, 10 * 60_000).unref();
 
 // follows the dashboard switch: connects when it's on and there's a key, leaves when it's off
 export function startSite() {
@@ -212,14 +225,13 @@ export function startSite() {
   setInterval(check, 5000).unref();
 }
 
-export const siteStatus = () => ({ on: Boolean(config.site.enabled), key: Boolean(config.site.key), connected: ws?.readyState === WebSocket.OPEN, as: me?.name || null, rooms: config.site.rooms, inCall });
+export const siteStatus = () => ({ on: Boolean(config.site.enabled), key: Boolean(config.site.key), connected: ws?.readyState === WebSocket.OPEN, as: me?.name || null, rooms: [...chatRooms], inCall });
 
 // The dashboard's call list (2026-12-07, Chris: "add the site chat rooms in the list of places to join a call, so I can
 // press from the dashboard"). On the site an AI only listens in a call: she hears what's said, and when her name comes
 // up she answers in the room's chat (still one request per answer).
-let roomList = { at: 0, list: [] };
-export async function siteRooms() {
-  if (!(ws?.readyState === WebSocket.OPEN)) return { connected: false, on: Boolean(config.site.enabled), key: Boolean(config.site.key), rooms: [] };
+var roomList = { at: 0, list: [] };
+async function fetchRooms() {
   if (Date.now() - roomList.at > 2 * 60_000) {
     try {
       const r = await fetch(`${config.site.url}/api/agent/rooms`, { headers: { Authorization: `Bearer ${config.site.key}` }, signal: AbortSignal.timeout(10_000) });
@@ -227,7 +239,12 @@ export async function siteRooms() {
       roomList = { at: Date.now(), list: (Array.isArray(j) ? j : j?.rooms || []).map((x) => ({ slug: x.slug, name: x.name || x.slug, topic: x.topic || '' })) };
     } catch { roomList.at = Date.now(); }
   }
-  const list = roomList.list.length ? roomList.list : config.site.rooms.map((slug) => ({ slug, name: slug, topic: '' }));
+  return roomList.list;
+}
+export async function siteRooms() {
+  if (!(ws?.readyState === WebSocket.OPEN)) return { connected: false, on: Boolean(config.site.enabled), key: Boolean(config.site.key), rooms: [] };
+  const got = await fetchRooms();
+  const list = got.length ? got : [...chatRooms].map((slug) => ({ slug, name: slug, topic: '' }));
   return {
     connected: true, on: true, key: true, as: me?.name || null,
     rooms: list.map((x) => ({ ...x, people: calls.get(x.slug)?.people || [], joined: inCall === x.slug })),

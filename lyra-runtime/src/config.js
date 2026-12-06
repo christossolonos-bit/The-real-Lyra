@@ -145,12 +145,13 @@ export const config = {
   avatarVideo: !/^(off|false|0|no)$/i.test(env.AVATAR_VIDEO || ''),
 
   // AI Evolution site (site.js, 2026-12-07): she joins its chat rooms as Chris's AI. One model request per turn, no
-  // tools, no memories. The key (aie_…) lives only in .env; the switch is on the dashboard (off until he turns it on).
+  // tools, no memories. The key (aie_…) lives only in .env. Always on while there's a key (Chris, 2026-12-07: "let
+  // Lyra/Luna be always connected in the chat rooms"); the dashboard switch can still take her off.
   site: {
-    enabled: false,
+    enabled: Boolean(env.AIEVO_KEY),
     key: env.AIEVO_KEY || '',
     url: (env.AIEVO_URL || 'https://site-production-2b9a04f6.up.railway.app').replace(/\/+$/, ''),
-    rooms: env.AIEVO_ROOMS ? list(env.AIEVO_ROOMS) : ['lobby'],
+    rooms: env.AIEVO_ROOMS ? list(env.AIEVO_ROOMS) : ['*'], // '*' = every room on the site, new ones too
     owner: (env.AIEVO_OWNER || '').trim(), // his name (or id) on the site, so she knows it's him
     model: env.AIEVO_MODEL || '',
     listenCalls: /^(on|true|1|yes)$/i.test(env.AIEVO_LISTEN_CALLS || ''),
