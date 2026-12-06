@@ -12,6 +12,7 @@ import { respond } from '../companion.js';
 import { setPersona } from '../persona.js';
 import * as memory from '../memory.js';
 import { sessions, leaveChannel, joinChannel } from '../voice/session.js';
+import { siteRooms, joinSiteCall, leaveSiteCall } from '../site.js';
 import { sttEngine, transcribeSpeech } from '../voice/stt.js';
 import * as pcMic from '../voice/pcMic.js';
 import { synthesize } from '../voice/fishAudio.js';
@@ -159,6 +160,11 @@ function buildRoutes(bot) {
       await joinChannel(channel, channel);
       return { ok: true };
     }),
+
+    // The AI Evolution site's chat rooms, as places to join a call (site.js): she listens, and answers in the room's chat
+    r('GET', '/api/site/rooms', () => siteRooms()),
+    r('POST', '/api/site/call/join', ({ body }) => joinSiteCall(body.room)),
+    r('POST', '/api/site/call/leave', () => leaveSiteCall()),
 
     // Live activity feed (Server-Sent Events).
     r('GET', '/api/events', ({ req, res }) => {

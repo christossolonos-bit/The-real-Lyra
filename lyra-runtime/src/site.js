@@ -53,6 +53,11 @@ let ws = null, me = null, wanted = false, retryMs = 15_000, retryTimer = null;
 const rooms = new Map(); // room -> [{ who, body, mine }]
 const answered = []; // times of her answers, for the per-minute cap
 let busy = false;
+let inCall = config.site.listenCalls ? config.site.rooms[0] || null : null; // the room whose call she listens to
+const calls = new Map(); // room -> { people, listeners }, from the site's call-state
+const chatRooms = new Set(); // rooms she's joined the chat of this connection
+const send = (obj) => { if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; } return false; };
+const joinChat = (room) => { if (!chatRooms.has(room) && send({ t: 'join', ch: `room:${room}` })) chatRooms.add(room); };
 
 const isOwner = (who) => {
   const o = config.site.owner.toLowerCase();
@@ -140,6 +145,11 @@ function onMessage(raw) {
     remember(m.room, { who: who.name || 'someone', body: m.t === 'heard' ? `(said in the call) ${body}` : body });
     if (addressed(body)) answer(m.room, who, m.t === 'heard');
   }
+  // who's in each room's call, for the dashboard (AIs on the site only listen in calls)
+  if (m.t === 'call-state' && m.room) {
+    const name = (p) => (typeof p === 'string' ? p : p?.name || p?.handle || 'someone');
+    calls.set(m.room, { people: (m.people || []).map(name), listeners: (m.listeners || []).map(name) });
+  }
   // workflow steps (m.t === 'job') aren't taken: answering them would be more requests than he wants here
 }
 
@@ -159,9 +169,10 @@ async function connect() {
   ws = sock;
   sock.onopen = () => {
     retryMs = 15_000;
-    for (const room of config.site.rooms) sock.send(JSON.stringify({ t: 'join', ch: `room:${room}` }));
-    if (config.site.listenCalls && config.site.rooms[0]) sock.send(JSON.stringify({ t: 'call-join', room: config.site.rooms[0] }));
-    activity('site', { message: `on the site as ${me?.name || 'her AI'}, in ${config.site.rooms.join(', ')}${config.site.listenCalls ? ' (listening to the call)' : ''}` });
+    chatRooms.clear();
+    for (const room of config.site.rooms) joinChat(room);
+    if (inCall) { joinChat(inCall); send({ t: 'call-join', room: inCall }); } // back in the call she was in before a drop
+    activity('site', { message: `on the site as ${me?.name || 'her AI'}, in ${config.site.rooms.join(', ')}${inCall ? ` (listening to the call in ${inCall})` : ''}` });
   };
   sock.onmessage = (e) => onMessage(typeof e.data === 'string' ? e.data : String(e.data));
   sock.onerror = () => {};
@@ -184,7 +195,7 @@ export function startSite() {
     if (!want && wanted) {
       wanted = false;
       clearTimeout(retryTimer);
-      try { if (ws?.readyState === WebSocket.OPEN && config.site.listenCalls) ws.send(JSON.stringify({ t: 'call-leave' })); } catch {}
+      try { if (inCall) send({ t: 'call-leave' }); } catch {}
       try { ws?.close(); } catch {}
       ws = null;
       activity('site', { message: 'left the site' });
@@ -194,7 +205,44 @@ export function startSite() {
   setInterval(check, 5000).unref();
 }
 
-export const siteStatus = () => ({ on: Boolean(config.site.enabled), key: Boolean(config.site.key), connected: ws?.readyState === WebSocket.OPEN, as: me?.name || null, rooms: config.site.rooms });
+export const siteStatus = () => ({ on: Boolean(config.site.enabled), key: Boolean(config.site.key), connected: ws?.readyState === WebSocket.OPEN, as: me?.name || null, rooms: config.site.rooms, inCall });
+
+// The dashboard's call list (2026-12-07, Chris: "add the site chat rooms in the list of places to join a call, so I can
+// press from the dashboard"). On the site an AI only listens in a call: she hears what's said, and when her name comes
+// up she answers in the room's chat (still one request per answer).
+let roomList = { at: 0, list: [] };
+export async function siteRooms() {
+  if (!(ws?.readyState === WebSocket.OPEN)) return { connected: false, on: Boolean(config.site.enabled), key: Boolean(config.site.key), rooms: [] };
+  if (Date.now() - roomList.at > 2 * 60_000) {
+    try {
+      const r = await fetch(`${config.site.url}/api/agent/rooms`, { headers: { Authorization: `Bearer ${config.site.key}` }, signal: AbortSignal.timeout(10_000) });
+      const j = r.ok ? await r.json() : null;
+      roomList = { at: Date.now(), list: (Array.isArray(j) ? j : j?.rooms || []).map((x) => ({ slug: x.slug, name: x.name || x.slug, topic: x.topic || '' })) };
+    } catch { roomList.at = Date.now(); }
+  }
+  const list = roomList.list.length ? roomList.list : config.site.rooms.map((slug) => ({ slug, name: slug, topic: '' }));
+  return {
+    connected: true, on: true, key: true, as: me?.name || null,
+    rooms: list.map((x) => ({ ...x, people: calls.get(x.slug)?.people || [], joined: inCall === x.slug })),
+  };
+}
+export function joinSiteCall(room) {
+  room = String(room || '').trim();
+  if (!room) throw Object.assign(new Error('Which room?'), { status: 400 });
+  if (!(ws?.readyState === WebSocket.OPEN)) throw Object.assign(new Error('She is not on the site: tick "Lyra on the AI Evolution site" first'), { status: 400 });
+  if (inCall && inCall !== room) send({ t: 'call-leave' });
+  joinChat(room); // her answers go in that room's chat
+  send({ t: 'call-join', room });
+  inCall = room;
+  activity('site', { message: `listening to the call in ${room} on the site` });
+  return { ok: true, room };
+}
+export function leaveSiteCall() {
+  if (inCall) { send({ t: 'call-leave' }); activity('site', { message: `left the call in ${inCall} on the site` }); }
+  const was = inCall;
+  inCall = null;
+  return { ok: true, left: was };
+}
 
 // for tests: what she'd do with one incoming frame
-export const _test = { onMessage, clean, addressed, rooms, setSocket: (s, who) => { ws = s; me = who; } };
+export const _test = { onMessage, clean, addressed, rooms, calls, setSocket: (s, who) => { ws = s; me = who; } };

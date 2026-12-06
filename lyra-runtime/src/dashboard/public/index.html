@@ -204,6 +204,7 @@
           <h2>Voice channels</h2>
           <div class="hint" style="margin:-6px 0 8px">Join from here, or tick which channels <code>/join</code> may use in Discord (none ticked = any).</div>
           <div id="vcList"><div class="empty">Turn the bot on to see voice channels.</div></div>
+          <div id="siteCallList"></div>
         </div>
         <div class="panel">
           <h2>Servers</h2>
@@ -517,6 +518,7 @@ async function loadStatus() {
       || '<li class="empty">Not in any servers yet. Invite the bot first.</li>';
     $('#voiceSessionsPanel').hidden = !s.voice.length;
     loadVoiceChannels(p.status === 'online');
+    loadSiteCalls();
     $('#voiceList').innerHTML = s.voice.length ? s.voice.map((v) => `
       <div class="voice-card">
         <div class="row" style="justify-content:space-between">
@@ -583,6 +585,31 @@ async function loadVoiceChannels(isOnline) {
     </div>`;
   }).join('') || '<div class="empty">No voice channels found.</div>';
 }
+// ---- AI Evolution site rooms as places to join a call (she only listens there, and answers in the room's chat) ----
+async function loadSiteCalls() {
+  const s = await api('/api/site/rooms').catch(() => null);
+  const box = $('#siteCallList');
+  if (!s || !s.connected) {
+    box.innerHTML = s?.key ? `<div class="guild-head">AI Evolution site</div><div class="empty">${s.on ? 'Connecting to the site…' : 'Tick "Lyra on the AI Evolution site" in Settings to see its rooms.'}</div>` : '';
+    return;
+  }
+  box.innerHTML = `<div class="guild-head">AI Evolution site${s.as ? ` · as ${esc(s.as)}` : ''}</div>` + s.rooms.map((c) => `<div class="vc ${c.joined ? 'joined' : ''}">
+      <div><div class="name">🌐 ${esc(c.name)}${c.joined ? ' · listening' : ''}</div>
+        <div class="meta">${c.people.length ? c.people.map(esc).join(', ') : (c.topic ? esc(c.topic) : 'no call yet')}</div></div>
+      ${c.joined ? `<button class="btn danger" data-site-leave="1">Leave</button>` : `<button class="btn ghost" data-site-join="${esc(c.slug)}">Join</button>`}
+    </div>`).join('');
+}
+setInterval(() => { if (!document.hidden) loadSiteCalls(); }, 15000); // who's in each call changes without an event
+$('#siteCallList').addEventListener('click', async (e) => {
+  const { siteJoin, siteLeave } = e.target.dataset;
+  if (!siteJoin && !siteLeave) return;
+  e.target.disabled = true;
+  try {
+    if (siteJoin) { await api('/api/site/call/join', { method: 'POST', body: { room: siteJoin } }); toast('Listening to the site call'); }
+    else { await api('/api/site/call/leave', { method: 'POST' }); toast('Left the site call'); }
+  } catch (err) { toast(err.message); }
+  loadSiteCalls();
+});
 $('#vcList').addEventListener('click', async (e) => {
   const { join, leave } = e.target.dataset;
   if (!join && !leave) return;
@@ -642,6 +669,7 @@ function connectFeed() {
     }
     renderEvent(e);
     if (['voice-join', 'voice-leave', 'remembered', 'ready', 'power', 'look'].includes(e.type)) loadStatus();
+    if (e.type === 'site') loadSiteCalls();
     if (e.type === 'persona' && $('section[data-tab=settings]').classList.contains('active')) loadSettings();
     if (e.type === 'look' && $('section[data-tab=looks]').classList.contains('active')) loadLooks();
     if (e.type === 'power' && $('section[data-tab=looks]').classList.contains('active')) loadLookChannels();
