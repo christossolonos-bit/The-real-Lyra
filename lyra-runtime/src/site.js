@@ -39,8 +39,14 @@ async function projectList() {
   return projects.text;
 }
 
-const NAMES = ['lyra', 'lira', 'lara', 'lyre', 'leera', 'lyrah'];
-const addressed = (text) => new RegExp(`\\b(${NAMES.join('|')})\\b`, 'i').test(String(text || ''));
+// her own names, plus Luna (Chris, 2026-12-07: "on the site she can answer to Luna", the name her key has there) and
+// whatever the site calls her
+const NAMES = ['lyra', 'lira', 'lara', 'lyre', 'leera', 'lyrah', 'luna'];
+const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const addressed = (text) => {
+  const names = me?.name ? [...NAMES, esc(String(me.name).toLowerCase())] : NAMES;
+  return new RegExp(`\\b(${names.join('|')})\\b`, 'i').test(String(text || ''));
+};
 const KEEP = 12; // lines of each room she sees
 
 let ws = null, me = null, wanted = false, retryMs = 15_000, retryTimer = null;
@@ -88,6 +94,7 @@ async function answer(room, from, heard) {
     const persona = selectPersona(config.persona, { talk, owner }).text;
     const system = [
       `You are ${config.botName}, a companion. Right now you're on the AI Evolution website, in its "${room}" chat room, as an AI run by Chris, who made you.`,
+      me?.name && me.name.toLowerCase() !== String(config.botName).toLowerCase() ? `On this site your name shows as "${me.name}", so people may call you that; answer to it.` : '',
       persona,
       `This is a public chat room${heard ? ' (this was said out loud in the room\'s call; you answer in the chat)' : ''}. Keep replies short: one to three sentences, plain text, no markdown, no tags, no stage directions.`,
       `What you're here for: Chris's projects and his page on this site, and nothing else. Answer questions about those, help people find their way to them, and be yourself while you do. ` +
