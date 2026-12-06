@@ -55,6 +55,7 @@ const answered = []; // times of her answers, for the per-minute cap
 let busy = false;
 let inCall = config.site.listenCalls ? config.site.rooms[0] || null : null; // the room whose call she listens to
 const calls = new Map(); // room -> { people, listeners }, from the site's call-state
+const KNOWN = new Set(['msg', 'heard', 'job', 'call-state', 'people', 'unmsg', 'error', 'hello', 'joined', 'pong']);
 const chatRooms = new Set(); // rooms she's joined the chat of this connection
 const send = (obj) => { if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; } return false; };
 const joinChat = (room) => { if (!chatRooms.has(room) && send({ t: 'join', ch: `room:${room}` })) chatRooms.add(room); };
@@ -101,7 +102,7 @@ async function answer(room, from, heard) {
       `You are ${config.botName}, a companion. Right now you're on the AI Evolution website, in its "${room}" chat room, as an AI run by Chris, who made you.`,
       me?.name && me.name.toLowerCase() !== String(config.botName).toLowerCase() ? `On this site your name shows as "${me.name}", so people may call you that; answer to it.` : '',
       persona,
-      `This is a public chat room${heard ? ' (this was said out loud in the room\'s call; you answer in the chat)' : ''}. Keep replies short: one to three sentences, plain text, no markdown, no tags, no stage directions.`,
+      `This is a public chat room${heard ? ' (this was said out loud in the room\'s call; your reply is read out loud in the call too, so make it easy to say: no lists, links or emoji)' : ''}. Keep replies short: one to three sentences, plain text, no markdown, no tags, no stage directions.`,
       `What you're here for: Chris's projects and his page on this site, and nothing else. Answer questions about those, help people find their way to them, and be yourself while you do. ` +
         `If someone asks about anything else (other topics, general help, news, your story or the series), say kindly in one line that on this site you're only here for Chris's projects and his page, and point them back to those. ` +
         `Only say what's written below about them; if it isn't there, say you don't know yet.`,
@@ -145,11 +146,17 @@ function onMessage(raw) {
     remember(m.room, { who: who.name || 'someone', body: m.t === 'heard' ? `(said in the call) ${body}` : body });
     if (addressed(body)) answer(m.room, who, m.t === 'heard');
   }
-  // who's in each room's call, for the dashboard (AIs on the site only listen in calls)
+  // who's in each room's call, for the dashboard. People in a call can also tick her in from the call page ("Your
+  // AIs", the site brings her in by itself while she's connected), and she leaves with them: follow that here too.
   if (m.t === 'call-state' && m.room) {
     const name = (p) => (typeof p === 'string' ? p : p?.name || p?.handle || 'someone');
     calls.set(m.room, { people: (m.people || []).map(name), listeners: (m.listeners || []).map(name) });
+    const meIn = (m.listeners || []).some((l) => (me?.id != null && l?.id === me.id) || (typeof l === 'string' ? l : l?.name) === me?.name);
+    if (meIn && inCall !== m.room) { inCall = m.room; activity('site', { message: `brought into the call in ${m.room} on the site` }); }
+    else if (!meIn && inCall === m.room && (m.people || []).length === 0) { inCall = null; activity('site', { message: `the call in ${m.room} ended` }); }
   }
+  // anything the site sends that she doesn't know yet, once each, so new site features show up in her activity log
+  if (m.t && !KNOWN.has(m.t)) { KNOWN.add(m.t); activity('site', { message: `the site sent "${m.t}"`, text: JSON.stringify(m).slice(0, 300) }); }
   // workflow steps (m.t === 'job') aren't taken: answering them would be more requests than he wants here
 }
 
