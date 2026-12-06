@@ -347,6 +347,7 @@
           <div class="hint">Saved to persona.md. Applies to the next message.</div>
         </div>
         <label class="check field"><input type="checkbox" name="personaSelfEdit"> Let friends change the persona by asking in conversation</label>
+        <label class="check field"><input type="checkbox" name="siteEnabled"> Lyra on the AI Evolution site <span class="hint" id="siteKeyHint">(chat rooms only, one request per answer, no tools)</span></label>
         <div class="field">
           <label>Persona history</label>
           <div id="personaHistory" style="max-height:240px;overflow-y:auto"></div>
@@ -999,6 +1000,8 @@ async function loadSettings() {
   form.openrouterImageModel.value = s.openrouterImageModel;
   form.historyLimit.value = s.historyLimit;
   form.personaSelfEdit.checked = s.personaSelfEdit;
+  form.siteEnabled.checked = s.siteEnabled;
+  if (!s.siteKey) document.getElementById('siteKeyHint').textContent = '(add AIEVO_KEY to .env first)';
   loadPersonaHistory();
   form.fishVoiceId.value = s.fishVoiceId;
   form.fishTtsModel.value = s.fishTtsModel;
@@ -1019,6 +1022,7 @@ form.addEventListener('submit', async (e) => {
       openrouterReasoning: form.openrouterReasoning.value, openrouterImageModel: form.openrouterImageModel.value,
       historyLimit: Number(form.historyLimit.value),
       personaSelfEdit: form.personaSelfEdit.checked,
+      siteEnabled: form.siteEnabled.checked,
       chatChannelIds: [...form.querySelectorAll('input[name=chan]:checked')].map((c) => c.value),
       fishVoiceId: form.fishVoiceId.value, fishTtsModel: form.fishTtsModel.value, fishLanguage: form.fishLanguage.value,
       voiceSilenceMs: Number(form.voiceSilenceMs.value), voiceWakeWord: form.voiceWakeWord.value,

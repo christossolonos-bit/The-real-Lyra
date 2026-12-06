@@ -144,6 +144,19 @@ export const config = {
   // also get a clip of her face saying them. AVATAR_VIDEO=off switches the whole thing off.
   avatarVideo: !/^(off|false|0|no)$/i.test(env.AVATAR_VIDEO || ''),
 
+  // AI Evolution site (site.js, 2026-12-07): she joins its chat rooms as Chris's AI. One model request per turn, no
+  // tools, no memories. The key (aie_…) lives only in .env; the switch is on the dashboard (off until he turns it on).
+  site: {
+    enabled: false,
+    key: env.AIEVO_KEY || '',
+    url: (env.AIEVO_URL || 'https://site-production-2b9a04f6.up.railway.app').replace(/\/+$/, ''),
+    rooms: env.AIEVO_ROOMS ? list(env.AIEVO_ROOMS) : ['lobby'],
+    owner: (env.AIEVO_OWNER || '').trim(), // his name (or id) on the site, so she knows it's him
+    model: env.AIEVO_MODEL || '',
+    listenCalls: /^(on|true|1|yes)$/i.test(env.AIEVO_LISTEN_CALLS || ''),
+    perMinute: num(env.AIEVO_PER_MINUTE, 3), // her replies a minute, at most
+  },
+
   // The 3D avatar shown at /avatar.html.
   avatar: {
     path: env.AVATAR_PATH || path.join(DATA_DIR, 'avatar.glb'),
@@ -189,6 +202,7 @@ const EDITABLE = {
   ollamaModel: [() => config.ollama.model, (v) => (config.ollama.model = String(v))],
   ollamaThink: [() => config.ollama.think, (v) => (config.ollama.think = Boolean(v))],
   avatarVideo: [() => config.avatarVideo, (v) => (config.avatarVideo = Boolean(v))],
+  siteEnabled: [() => config.site.enabled, (v) => (config.site.enabled = Boolean(v))],
   brain: [() => config.brain, (v) => {
     const b = String(v || '').toLowerCase().trim();
     config.brain = b === 'openrouter' ? 'openrouter' : b === 'nvidia' || b === 'nim' ? 'nvidia' : 'ollama';
@@ -248,6 +262,7 @@ export function getSettings() {
     persona: config.persona,
     openrouterKey: Boolean(config.openrouter.apiKey), // whether one is set, never the key itself
     nvidiaKey: Boolean(config.nvidia.apiKey),
+    siteKey: Boolean(config.site.key),
   };
 }
 

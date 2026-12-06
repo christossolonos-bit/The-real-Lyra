@@ -33,3 +33,6 @@ work/
 # Lyra singing voice (Seed-VC, its environment and models, her voice reference): local only; the pipeline script is shared
 singing/*
 !singing/lyra_sing.py
+
+# what Lyra says on the AI Evolution site (his own words; site-about.example.md is the template)
+lyra-runtime/site-about.md

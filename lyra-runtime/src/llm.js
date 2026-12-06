@@ -430,6 +430,20 @@ export async function quickJson(messages, { timeoutMs = 45_000, maxTokens, fast 
   }
   return openRouterJson(messages, { timeoutMs });
 }
+// Exactly ONE model request, plain text, no tools and no fallback retry (2026-12-07, AI Evolution site: Chris wants
+// one request per turn there, so it uses few tokens). Counted with her other NVIDIA calls.
+export async function oneReply(messages, { model = config.nvidia.fallbackModels?.[0] || config.nvidia.model, maxTokens = 220, timeoutMs = 30_000, temperature = 0.6 } = {}) {
+  if (!config.nvidia.apiKey) throw new Error('NVIDIA_API_KEY is empty in .env');
+  noteNvidiaCall();
+  const res = await fetch(`${config.nvidia.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: nvidiaHeaders(),
+    body: JSON.stringify({ model, messages: messages.map(toOpenAI), temperature, top_p: 0.95, max_tokens: maxTokens, chat_template_kwargs: { enable_thinking: false } }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`NVIDIA (${model}) failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  return String((await res.json()).choices?.[0]?.message?.content ?? '').trim();
+}
 export async function nvidiaJson(messages, model, { timeoutMs, maxTokens, temperature = 0 }) {
   {
     if (!config.nvidia.apiKey) throw new Error('NVIDIA is the teacher, but NVIDIA_API_KEY is empty in .env');

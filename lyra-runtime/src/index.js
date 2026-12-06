@@ -110,6 +110,12 @@ activity('sleep', { message: 'Sleep cycles armed' });
   });
 }
 
+// Lyra on the AI Evolution site (site.js): chat rooms only, one request per answer; follows the dashboard switch
+{
+  const { startSite } = await import('./site.js');
+  startSite();
+}
+
 // Lyra's YouTube account on Chris's channel (yt-channel.js): drafts replies to his viewers' comments and first
 // comments on his new videos, and DMs each to him; nothing is posted without his OK
 {
