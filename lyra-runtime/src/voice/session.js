@@ -327,6 +327,30 @@ class VoiceSession {
       return;
     }
 
+    // Spoken to a cast member by name, not to her (Chris, 2026-12-07: "if someone talks to the cast while Lyrabot is in
+    // the call, let them hear their name"): that one answers, in their own Fish voice, instead of Lyra. Only someone
+    // with a voice set (a call is all speech); otherwise it goes on as before.
+    if (!addressed(text)) {
+      const cast = await import('../cast.js');
+      const id = cast.castCalled(text);
+      if (id && cast.voiceOf(id)) {
+        this.pending++;
+        this.replyChain = this.replyChain.then(async () => {
+          const turn = this.turn;
+          const { recentMessages } = await import('../memory.js');
+          const recent = recentMessages(this.conversation, 8).map((m) => ({ name: m.role === 'assistant' ? m.name ?? config.botName : m.name ?? 'Someone', text: m.content }));
+          addMessage(this.conversation, { role: 'user', userId, name: speaker.name, content: text });
+          activity('heard', { conversation: this.conversation, voice: true, speaker: speaker.name, userId, text, to: cast.CAST[id].name });
+          const pop = await cast.popIn({ conversation: this.conversation, pick: { id, asked: true }, userText: text, recent, ownerName: speaker.name, direct: true });
+          if (!pop || turn !== this.turn) return;
+          await this.speakAs(pop.text, { voiceId: pop.voiceId });
+          if (config.voice.postTranscripts) this.post(`🔊 **${pop.name}:** ${pop.text}`);
+        }).catch((err) => activity('error', { where: 'cast answer', message: err.message }))
+          .finally(() => this.pending--);
+        return;
+      }
+    }
+
     if (config.voice.wakeWord && !addressed(text)) {
       // Not addressed to us, but keep it as context for the next time we are.
       addMessage(this.conversation, { role: 'user', userId, name: speaker.name, content: text });

@@ -86,8 +86,38 @@ export function whoPopsIn({ userText = '', reply = '', serious = false, needVoic
   return { id: pool[Math.floor(Math.random() * pool.length)], asked: false };
 }
 
+// Spoken to by name in a voice call (Chris, 2026-12-07: "if someone talks to the cast while Lyrabot is in the call,
+// let them hear their name"). Only when the name is how the line is addressed (at the start, after hi/hey/thanks, or
+// at the end: "Nova, what do you think?", "hey Juno", "what about you, Marcus?"), not when they're just talked about.
+// With the ways speech-to-text tends to spell them. Returns the cast id or null. Cheap: no model call.
+const HEARD_AS = {
+  nova: ['nova'],
+  juno: ['juno', 'juneau', 'junot'],
+  marcus: ['marcus', 'markus', 'marcos'],
+  patrik: ['patrik', 'patrick', 'patric'],
+  solo: ['solo'],
+  james: ['james', 'colonel', 'colonel dunn'],
+};
+const CALLED = Object.fromEntries(Object.entries(HEARD_AS).map(([id, list]) => {
+  const n = `(?:${list.join('|')})`;
+  return [id, new RegExp(
+    String.raw`^\W*(?:(?:hey|hi|hello|ok|okay|yo|so|and|oh|well|now)\W+){1,2}${n}\b` + // "Hey Nova ..."
+    String.raw`|^\W*${n}\s*(?:[,!?:.]|$)` + // "Nova, ..." (not "Marcus is my favourite")
+    String.raw`|\b(?:hey|hi|hello|thanks|thank you|bye|goodnight|good night|morning)\W+${n}\b` + // "... thank you Juno"
+    String.raw`|,\s*${n}\W*$` + // "what about you, Marcus?"
+    String.raw`|\b${n}\W*[?!]\W*$`, // "is that right Patrik?"
+    'i')];
+}));
+export function castCalled(text) {
+  if (castSettings().off) return null;
+  const t = String(text || '').trim();
+  for (const [id, re] of Object.entries(CALLED)) if (re.test(t)) return id;
+  return null;
+}
+
 // Writes their line and keeps it in the conversation. Returns { id, name, text, voiceId } or null (they let it pass).
-export async function popIn({ conversation, pick, userText = '', reply = '', recent = [], ownerName = 'Chris' }) {
+// direct: they were spoken to by name (castCalled) and answer the person themselves, with no Lyra line before them.
+export async function popIn({ conversation, pick, userText = '', reply = '', recent = [], ownerName = 'Chris', direct = false }) {
   const c = CAST[pick.id];
   if (!c) return null;
   const talk = recent.slice(-6).map((m) => `${m.name}: ${String(m.text).slice(0, 300)}`).join('\n');
@@ -96,7 +126,9 @@ export async function popIn({ conversation, pick, userText = '', reply = '', rec
   try {
     out = await nvidiaJson([
       { role: 'system', content: `You are ${c.who}\n${RULES}\nReply with JSON only: {"line": "what you say"}${pick.asked ? '' : ' or {"line": ""} if popping in right now would be awkward or intrude on something personal'}.` },
-      { role: 'user', content: `${pick.asked ? `${ownerName} asked for you, so you come over to Lyra's projector.` : `You're walking past Lyra's projector and overhear this.`}\n\n${talk ? `${talk}\n` : ''}${ownerName}: ${String(userText).slice(0, 500)}\nLyra: ${String(reply).slice(0, 600)}\n\nYour line as ${c.name}:` },
+      { role: 'user', content: direct
+        ? `You're in a voice call with Lyra and the people in it, and ${ownerName} just spoke to you by name. Answer ${ownerName} yourself, out loud.\n\n${talk ? `${talk}\n` : ''}${ownerName}: ${String(userText).slice(0, 500)}\n\nYour answer as ${c.name}:`
+        : `${pick.asked ?`${ownerName} asked for you, so you come over to Lyra's projector.` : `You're walking past Lyra's projector and overhear this.`}\n\n${talk ? `${talk}\n` : ''}${ownerName}: ${String(userText).slice(0, 500)}\nLyra: ${String(reply).slice(0, 600)}\n\nYour line as ${c.name}:` },
     ], model, { timeoutMs: 15_000, maxTokens: 200, temperature: 0.8 });
   } catch (err) {
     activity('error', { where: 'cast pop-in', message: err.message });
@@ -106,7 +138,8 @@ export async function popIn({ conversation, pick, userText = '', reply = '', rec
   if (!text) return null;
   const st = load(stateFile, { last: 0, day: '', count: 0 });
   const today = new Date().toDateString();
-  writeFileSync(stateFile, JSON.stringify({ last: Date.now(), day: today, count: (st.day === today ? st.count : 0) + 1 }));
+  // being spoken to doesn't use up their pop-ins for the day
+  if (!direct) writeFileSync(stateFile, JSON.stringify({ last: Date.now(), day: today, count: (st.day === today ? st.count : 0) + 1 }));
   addMessage(conversation, { role: 'assistant', name: c.name, content: text });
   activity('cast', { who: c.name, asked: pick.asked, conversation, text: text.slice(0, 120) });
   return { id: pick.id, name: c.name, text, voiceId: voiceOf(pick.id) };
