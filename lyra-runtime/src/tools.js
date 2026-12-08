@@ -38,6 +38,7 @@ import { BIRTHDAY_TOOLS } from './birthdays.js';
 import { YOUTUBE_TOOLS } from './yt-channel.js';
 import { TRUSTED_TOOLS } from './trusted.js';
 import { CORE_LAB_TOOLS } from './core-lab.js';
+import { GODSEYE_TOOLS } from './godseye.js';
 import { DOCUMENT_TOOLS } from './attachments.js';
 import { screenAvailable } from './screen.js';
 
@@ -878,7 +879,7 @@ export const TOOLS = {
 };
 
 // Chris's personal skills: reminders, to-dos, ideas, wellbeing check-ins (personal.js)
-Object.assign(TOOLS, PERSONAL_TOOLS, DOCUMENT_TOOLS, FINANCE_TOOLS, DAILY_TOOLS, SHOPPING_TOOLS, DIARY_TOOLS, BIRTHDAY_TOOLS, YOUTUBE_TOOLS, TRUSTED_TOOLS, CORE_LAB_TOOLS);
+Object.assign(TOOLS, PERSONAL_TOOLS, DOCUMENT_TOOLS, FINANCE_TOOLS, DAILY_TOOLS, SHOPPING_TOOLS, DIARY_TOOLS, BIRTHDAY_TOOLS, YOUTUBE_TOOLS, TRUSTED_TOOLS, CORE_LAB_TOOLS, GODSEYE_TOOLS);
 
 export function enabledTools(ctx = {}) {
   return Object.values(TOOLS)

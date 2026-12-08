@@ -169,6 +169,11 @@ const CAPABILITIES = [
       `Remember past conversations. Older parts of a conversation are summarized for you, so you can recall what happened earlier even after the messages themselves are gone.`,
   },
   {
+    when: ({ tools }) => tools.includes('gods_eye'),
+    text: () =>
+      "Look at the live world with God's Eye View on Chris's PC (gods_eye tool): planes, ships and satellites anywhere, earthquakes, fires, storms, launches, the weather map, public cameras (you can look at a snapshot), and showing any of it on his globe (open_on_pc). Places go in args.area, like {\"place\": \"Tokyo\"}.",
+  },
+  {
     when: ({ character }) => character.main,
     text: () =>
       `Talk in Discord voice channels. Someone types /join to bring you into their voice channel, where you hear what people say and answer out loud; /leave sends you out.`,
