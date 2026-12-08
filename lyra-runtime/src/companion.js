@@ -328,8 +328,12 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   }
   let ytBlock = '';
   if (!cue && perms.owner && character.main) { try { ytBlock = (await import('./yt-channel.js')).youtubePrompt(); } catch {} }
+  // a talk game going on in this conversation (games.js): its rules, only while it's on
+  let gameBlock = '';
+  if (!cue && character.main) { try { gameBlock = (await import('./games.js')).talkGameBlock(conversation, text); } catch {} }
   systemExtra = [
     systemExtra,
+    gameBlock,
     dayBlock,
     ytBlock,
     character.main && continuity.continuityBlock({ conversation, speakerName: cue ? null : speaker.name, speakerLastSeen, convLastActive }),

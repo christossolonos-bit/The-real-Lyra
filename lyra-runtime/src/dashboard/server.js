@@ -161,6 +161,10 @@ function buildRoutes(bot) {
       return { ok: true };
     }),
 
+    // Games tab (games.js, public/games.html): her comment on a board game (one request), and the scoreboard
+    r('POST', '/api/games/comment', async ({ body }) => (await import('../games.js')).gameComment(body || {})),
+    r('GET', '/api/games/score', async () => (await import('../games.js')).gameScores()),
+
     // The AI Evolution site's chat rooms, as places to join a call (site.js): she listens, and answers in the room's chat
     r('GET', '/api/site/rooms', () => siteRooms()),
     r('POST', '/api/site/call/join', ({ body }) => joinSiteCall(body.room)),

@@ -154,6 +154,7 @@
     <nav id="tabs">
     <button data-tab="overview" class="active">Overview</button>
     <button data-tab="playground">Playground</button>
+    <button data-tab="games">Games</button>
     <button data-tab="looks">Looks</button>
     <button data-tab="context">Context</button>
     <button data-tab="memory">Memory</button>
@@ -225,6 +226,11 @@
         <button class="btn" id="pgSend">Send</button>
       </form>
     </div>
+  </section>
+
+  <!-- Games (games.html): chess, checkers, Connect Four, tic-tac-toe and the talk games, with Lyra -->
+  <section data-tab="games">
+    <iframe id="gamesFrame" title="Games with Lyra" data-src="/games.html" style="width:100%;height:calc(100vh - 150px);min-height:760px;border:0;border-radius:12px;background:transparent"></iframe>
   </section>
 
   <!-- Looks -->
@@ -478,6 +484,7 @@ function toast(msg) {
 // ---- Tabs ----
 const loaders = {};
 loaders.copies = () => {};
+loaders.games = () => { const f = $('#gamesFrame'); if (!f.src) f.src = f.dataset.src; }; // the games page loads the first time the tab opens
 function showTab(name) {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('section[data-tab]').forEach((s) => s.classList.toggle('active', s.dataset.tab === name));

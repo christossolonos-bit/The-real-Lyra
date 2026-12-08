@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games with Lyra</title>
+<style>
+  :root {
+    --bg: #f6f6f8; --panel: #ffffff; --panel-2: #f0f0f4; --text: #18181b; --muted: #6b6b76;
+    --border: #e3e3e8; --accent: #5865f2; --accent-text: #fff; --good: #1f9d55; --bad: #d33a3a;
+    --light: #eedfc4; --dark: #b48a63; --hint: rgba(88, 101, 242, .45); --last: rgba(255, 214, 79, .45);
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111114; --panel: #1a1a1f; --panel-2: #23232a; --text: #ececf1; --muted: #9a9aa6; --border: #2d2d35; --accent: #7983ff; --good: #3ecf7a; --bad: #ff6b6b; --light: #d9c4a0; --dark: #8f6a47; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 14px; }
+  .picker { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .picker button, .btn { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
+  .picker button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .layout { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; min-width: 0; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  select, input[type=text] { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font: inherit; }
+  .status { font-weight: 600; margin: 8px 0 0; min-height: 21px; }
+
+  /* boards */
+  .board { display: grid; width: 100%; max-width: 540px; aspect-ratio: 1; border-radius: 8px; overflow: hidden; user-select: none; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+  .board.chess, .board.checkers { grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); }
+  .sq { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .sq.l { background: var(--light); } .sq.d { background: var(--dark); }
+  .sq.last::after { content: ""; position: absolute; inset: 0; background: var(--last); }
+  .sq.sel::after { content: ""; position: absolute; inset: 0; background: rgba(88, 101, 242, .35); }
+  .sq.to::before { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: var(--hint); z-index: 1; }
+  .sq.check { background: radial-gradient(circle, #ff5a5a 0%, #ff5a5a00 75%), var(--dark); }
+  .pc { position: relative; z-index: 2; font-size: min(7.4vw, 52px); line-height: 1; }
+  .pc.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px #000; }
+  .pc.b { color: #111; text-shadow: 0 0 2px #fff8; }
+  .coord { position: absolute; font-size: 10px; opacity: .6; left: 3px; top: 1px; z-index: 2; color: #000; }
+  .man { position: relative; z-index: 2; width: 74%; height: 74%; border-radius: 50%; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .3), 0 2px 4px rgba(0, 0, 0, .4); display: flex; align-items: center; justify-content: center; font-size: min(4.5vw, 28px); }
+  .man.r { background: #d94141; color: #ffe08a; } .man.b { background: #2b2b33; color: #ffe08a; }
+  .c4 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 10px; background: #2747c9; border-radius: 12px; width: 100%; max-width: 540px; aspect-ratio: 7 / 6.2; }
+  .c4 .cell { border-radius: 50%; background: var(--bg); cursor: pointer; aspect-ratio: 1; }
+  .c4 .cell.y { background: #f2c230; } .c4 .cell.r { background: #e04848; }
+  .c4 .cell.win { box-shadow: 0 0 0 4px #fff inset; }
+  .ttt { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; max-width: 360px; aspect-ratio: 1; }
+  .ttt .cell { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: min(14vw, 84px); font-weight: 700; cursor: pointer; }
+  .ttt .cell.x { color: var(--accent); } .ttt .cell.o { color: #e0487a; } .ttt .cell.win { background: rgba(88, 101, 242, .18); }
+
+  /* Lyra */
+  .lyra { display: flex; gap: 10px; align-items: flex-start; }
+  .lyra .face { width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; background: radial-gradient(circle at 40% 35%, #9ff7ff, #23b7d0 55%, #0b4f6c); box-shadow: 0 0 14px #35d6ef88; }
+  .lyra .face.thinking { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 26px #35d6efdd; transform: scale(1.06); } }
+  .bubble { background: var(--panel-2); border-radius: 12px; padding: 9px 12px; min-height: 40px; flex: 1; }
+  .moves { font-family: ui-monospace, Consolas, monospace; font-size: 12px; max-height: 160px; overflow: auto; color: var(--muted); white-space: pre-wrap; }
+  table.score { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.score td, table.score th { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+  .talk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+  .talk-cards button { text-align: left; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; color: var(--text); font: inherit; }
+  .talk-cards button b { display: block; }
+  .talk-cards button span { color: var(--muted); font-size: 12px; }
+  .chat { max-height: 340px; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+  .chat .m { padding: 7px 10px; border-radius: 10px; max-width: 85%; white-space: pre-wrap; }
+  .chat .m.me { align-self: flex-end; background: var(--accent); color: var(--accent-text); }
+  .chat .m.her { align-self: flex-start; background: var(--panel-2); }
+  .chat form { display: flex; gap: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="picker" id="picker">
+    <button data-game="chess" class="active">♟ Chess</button>
+    <button data-game="checkers">⛀ Checkers</button>
+    <button data-game="connect4">● Connect Four</button>
+    <button data-game="tictactoe">✕ Tic-tac-toe</button>
+    <button data-game="talk">💬 Talk games</button>
+  </div>
+
+  <div class="layout" id="boardLayout">
+    <div class="panel">
+      <div id="boardWrap"></div>
+      <div class="status" id="status"></div>
+    </div>
+    <div style="display:grid;gap:14px">
+      <div class="panel">
+        <div class="lyra"><div class="face" id="face"></div><div class="bubble" id="bubble">Pick a game and press New game.</div></div>
+        <div class="row" style="margin-top:10px">
+          <label class="row muted"><input type="checkbox" id="voiceOn" checked> Her voice</label>
+          <label class="row muted"><input type="checkbox" id="talkOn" checked> She talks while we play</label>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Game</h2>
+        <div class="row">
+          <label class="muted">Level <select id="level"><option value="1">1 · gentle</option><option value="2">2 · easy</option><option value="3" selected>3 · fair</option><option value="4">4 · strong</option><option value="5">5 · her best</option></select></label>
+          <label class="muted" id="sideBox">You play <select id="side"><option value="first">first</option><option value="second">second</option></select></label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="newGame">New game</button>
+          <button class="btn" id="takeBack">Take back</button>
+          <button class="btn" id="resign">Resign</button>
+        </div>
+        <div class="moves" id="moves" style="margin-top:10px"></div>
+      </div>
+      <div class="panel">
+        <h2>Score against Lyra</h2>
+        <table class="score" id="score"></table>
+      </div>
+    </div>
+  </div>
+
+  <div id="talkLayout" hidden>
+    <div class="panel">
+      <h2>Talk games</h2>
+      <p class="muted" style="margin-top:-4px">These work anywhere she talks: here, Discord, a voice call or the hologram. Just ask her ("let's play trivia"). Say "stop the game" to end one.</p>
+      <div class="talk-cards" id="talkCards"></div>
+      <div class="chat" id="chat"></div>
+      <form id="chatForm" class="row"><input type="text" id="chatInput" placeholder="Say something to Lyra…" style="flex:1" autocomplete="off"><button class="btn primary">Send</button></form>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { Chess } from './lib/chess.js';
+const $ = (s) => document.querySelector(s);
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, { method: opts.method || 'GET', headers: { 'Content-Type': 'application/json' }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const NAMES = { chess: 'Chess', checkers: 'Checkers', connect4: 'Connect Four', tictactoe: 'Tic-tac-toe' };
+
+// ---------------- Lyra's comments (one request each, only now and then) ----------------
+let lastAsk = 0, plySinceTalk = 99, audio = null;
+async function lyraSays(event, detail = '', extra = {}) {
+  const must = event === 'end' || event === 'start';
+  if (!$('#talkOn').checked && event !== 'end') return;
+  if (!must && (Date.now() - lastAsk < 9000 || plySinceTalk < 3)) return;
+  lastAsk = Date.now(); plySinceTalk = 0;
+  $('#face').classList.add('thinking');
+  try {
+    const r = await api('/api/games/comment', { method: 'POST', body: { game: current, event, detail, voice: $('#voiceOn').checked, ...extra } });
+    if (r.scores) drawScore(r.scores);
+    if (r.text) {
+      $('#bubble').textContent = r.text;
+      if (r.audio) { audio?.pause(); audio = new Audio(`data:audio/mpeg;base64,${r.audio}`); audio.play().catch(() => {}); }
+    }
+  } catch (err) { $('#bubble').textContent = `(${err.message})`; }
+  finally { $('#face').classList.remove('thinking'); }
+}
+function endGame(result, how) {
+  over = true;
+  setStatus(how);
+  lyraSays('end', how, { result, moves: moveCount() });
+}
+function drawScore(s) {
+  const rows = Object.entries(NAMES).map(([k, n]) => { const g = s[k] || { you: 0, lyra: 0, draw: 0 }; return `<tr><td>${n}</td><td>${g.you}</td><td>${g.lyra}</td><td>${g.draw}</td></tr>`; });
+  $('#score').innerHTML = `<tr><th></th><th>You</th><th>Lyra</th><th>Draws</th></tr>${rows.join('')}`;
+}
+api('/api/games/score').then(drawScore).catch(() => drawScore({}));
+
+// ---------------- shared game state ----------------
+let current = 'chess', over = true, herTurn = false, history = [];
+const level = () => Number($('#level').value);
+const youFirst = () => $('#side').value === 'first';
+const setStatus = (t) => { $('#status').textContent = t; };
+const moveCount = () => history.length;
+const games = {};
+
+// ---------------- chess ----------------
+const worker = new Worker('./games-chess-worker.js', { type: 'module' });
+let jobId = 0; const jobs = new Map();
+worker.onmessage = (e) => { const j = jobs.get(e.data.id); jobs.delete(e.data.id); if (e.data.error) j?.reject(new Error(e.data.error)); else j?.resolve(e.data.result); };
+const ask = (msg) => new Promise((resolve, reject) => { const id = ++jobId; jobs.set(id, { resolve, reject }); worker.postMessage({ id, ...msg }); });
+const GLYPH = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
+const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+games.chess = {
+  ch: null, sel: null, last: null, mine: 'w', prevJudge: null,
+  start() {
+    this.ch = new Chess(); this.sel = null; this.last = null; this.mine = youFirst() ? 'w' : 'b'; this.prevJudge = null;
+    this.draw();
+    lyraSays('start', `He plays ${this.mine === 'w' ? 'white' : 'black'}.`);
+    if (this.ch.turn() !== this.mine) this.herMove();
+    else setStatus('Your move.');
+  },
+  draw() {
+    const ch = this.ch, flip = this.mine === 'b';
+    const legal = this.sel ? ch.moves({ square: this.sel, verbose: true }).map((m) => m.to) : [];
+    const checkSq = ch.inCheck() ? ch.board().flat().find((p) => p && p.type === 'k' && p.color === ch.turn())?.square : null;
+    let html = '';
+    for (let i = 0; i < 64; i++) {
+      const r = flip ? 7 - Math.floor(i / 8) : Math.floor(i / 8), c = flip ? 7 - (i % 8) : i % 8;
+      const sq = 'abcdefgh'[c] + (8 - r);
+      const p = ch.get(sq);
+      const cls = ['sq', (r + c) % 2 ? 'd' : 'l', this.last && (this.last.from === sq || this.last.to === sq) ? 'last' : '', this.sel === sq ? 'sel' : '', legal.includes(sq) ? 'to' : '', checkSq === sq ? 'check' : ''].join(' ');
+      html += `<div class="${cls}" data-sq="${sq}">${(flip ? c === 7 : c === 0) ? `<span class="coord">${8 - r}</span>` : ''}${p ? `<span class="pc ${p.color}">${GLYPH[p.type]}</span>` : ''}</div>`;
+    }
+    $('#boardWrap').innerHTML = `<div class="board chess">${html}</div>`;
+    $('#moves').textContent = ch.history().reduce((s, m, i) => s + (i % 2 ? ` ${m}\n` : `${i / 2 + 1}. ${m}`), '');
+  },
+  click(sq) {
+    if (over || herTurn || !sq) return;
+    const ch = this.ch, p = ch.get(sq);
+    if (this.sel && this.sel !== sq) {
+      const m = ch.moves({ square: this.sel, verbose: true }).find((x) => x.to === sq);
+      if (m) { this.play({ from: m.from, to: m.to, promotion: m.promotion ? 'q' : undefined }, true); return; }
+    }
+    this.sel = p && p.color === this.mine ? (this.sel === sq ? null : sq) : null;
+    this.draw();
+  },
+  async play(mv, byYou) {
+    const m = this.ch.move(mv);
+    this.sel = null; this.last = m; history.push(m.san); plySinceTalk++;
+    this.draw();
+    if (this.finished()) return;
+    if (byYou) {
+      herTurn = true; setStatus('Lyra is thinking…'); // her turn from now: the board is locked while she looks
+      // how did that move go? a quick look, to spot blunders and strong moves (plain code, no model request).
+      // prevJudge: the position before his move, from HIS side; now it's her turn, so judge gives HER side.
+      const herSide = await ask({ kind: 'judge', fen: this.ch.fen() });
+      const swing = this.prevJudge === null ? 0 : herSide + this.prevJudge; // > 0: things got better for her
+      if (m.captured && 'qr'.includes(m.captured)) lyraSays('capture', `He took your ${PIECE[m.captured]} with his ${PIECE[m.piece]}.`);
+      else if (swing > 250) lyraSays('blunder', `He just played ${m.san} and it gives you material.`);
+      else if (swing < -200) lyraSays('good', `He played ${m.san}, a strong move.`);
+      else if (this.ch.inCheck()) lyraSays('check', 'He just put you in check.');
+      this.herMove();
+    } else setStatus(this.ch.inCheck() ? 'Check! Your move.' : 'Your move.');
+  },
+  async herMove() {
+    herTurn = true; setStatus('Lyra is thinking…');
+    $('#face').classList.add('thinking');
+    const fen = this.ch.fen();
+    const [mv] = await Promise.all([ask({ kind: 'move', fen, level: level() }), sleep(450)]);
+    $('#face').classList.remove('thinking');
+    herTurn = false;
+    if (over || !mv || this.ch.fen() !== fen) return;
+    const m = this.ch.move(mv);
+    this.last = m; history.push(m.san); plySinceTalk++;
+    this.prevJudge = this.ch.isGameOver() ? null : await ask({ kind: 'judge', fen: this.ch.fen() }); // his side, his turn
+    this.draw();
+    if (this.finished()) return;
+    if (m.captured && 'qr'.includes(m.captured)) lyraSays('capture', `You just took his ${PIECE[m.captured]}.`);
+    else if (this.ch.inCheck()) lyraSays('check', `You just played ${m.san}, check.`);
+    else if (mv.score > 500) lyraSays('winning', `You're up a lot of material.`);
+    else if (mv.score < -500) lyraSays('losing', `You're down a lot of material.`);
+    setStatus(this.ch.inCheck() ? 'Check! Your move.' : 'Your move.');
+  },
+  finished() {
+    const ch = this.ch;
+    if (ch.isCheckmate()) { const youWon = ch.turn() !== this.mine; endGame(youWon ? 'you' : 'lyra', youWon ? 'Checkmate. You win!' : 'Checkmate. Lyra wins.'); return true; }
+    if (ch.isDraw() || ch.isStalemate()) { endGame('draw', ch.isStalemate() ? 'Stalemate. A draw.' : 'A draw.'); return true; }
+    return false;
+  },
+  takeBack() {
+    if (herTurn || this.ch.history().length < 1) return;
+    this.ch.undo(); history.pop();
+    if (this.ch.turn() !== this.mine && this.ch.history().length) { this.ch.undo(); history.pop(); }
+    over = false; this.last = null; this.sel = null; this.prevJudge = null; this.draw(); setStatus('Your move.');
+    if (this.ch.turn() !== this.mine) this.herMove();
+  },
+};
+$('#boardWrap').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-sq],[data-cell],[data-col],[data-i]');
+  if (!el) return;
+  games[current].click(el.dataset.sq ?? el.dataset.cell ?? el.dataset.col ?? el.dataset.i);
+});
+
+// ---------------- checkers (English draughts: captures are a must, kings on the far row) ----------------
+// board: 64 cells, null or { c: 'r' | 'b', k: bool }. You are red at the bottom when you go first.
+const CK = {
+  start(bottom) {
+    const b = Array(64).fill(null);
+    for (let i = 0; i < 64; i++) {
+      const r = Math.floor(i / 8), c = i % 8;
+      if ((r + c) % 2 !== 1) continue;
+      if (r < 3) b[i] = { c: bottom === 'r' ? 'b' : 'r', k: false };
+      if (r > 4) b[i] = { c: bottom, k: false };
+    }
+    return b;
+  },
+  // red always moves up (toward row 0) when red is at the bottom; the side at the bottom moves up
+  dirs(p, bottom) { return p.k ? [-1, 1] : [p.c === bottom ? -1 : 1]; },
+  moves(b, color, bottom) {
+    const caps = [], steps = [];
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (!p || p.c !== color) continue;
+      const r = Math.floor(i / 8), c = i % 8;
+      const jump = (board, r, c, piece, path, taken) => {
+        let more = false;
+        for (const dr of CK.dirs(piece, bottom)) for (const dc of [-1, 1]) {
+          const mr = r + dr, mc = c + dc, lr = r + 2 * dr, lc = c + 2 * dc;
+          if (lr < 0 || lr > 7 || lc < 0 || lc > 7) continue;
+          const mid = board[mr * 8 + mc];
+          if (!mid || mid.c === color || board[lr * 8 + lc] || taken.includes(mr * 8 + mc)) continue;
+          more = true;
+          const nb = board.slice(); nb[lr * 8 + lc] = piece; nb[r * 8 + c] = null;
+          const crowned = !piece.k && (lr === (piece.c === bottom ? 0 : 7));
+          const np = crowned ? { ...piece, k: true } : piece;
+          if (crowned) caps.push({ path: [...path, lr * 8 + lc], caps: [...taken, mr * 8 + mc] });
+          else jump(nb, lr, lc, np, [...path, lr * 8 + lc], [...taken, mr * 8 + mc]);
+        }
+        if (!more && path.length > 1) caps.push({ path, caps: taken });
+      };
+      jump(b, r, c, p, [i], []);
+      for (const dr of CK.dirs(p, bottom)) for (const dc of [-1, 1]) {
+        const nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && !b[nr * 8 + nc]) steps.push({ path: [i, nr * 8 + nc], caps: [] });
+      }
+    }
+    return caps.length ? caps : steps;
+  },
+  apply(b, m, bottom) {
+    const nb = b.slice(), from = m.path[0], to = m.path[m.path.length - 1];
+    let p = nb[from]; nb[from] = null;
+    for (const x of m.caps) nb[x] = null;
+    if (!p.k && Math.floor(to / 8) === (p.c === bottom ? 0 : 7)) p = { ...p, k: true };
+    nb[to] = p;
+    return nb;
+  },
+  score(b, color, bottom) {
+    let s = 0;
+    for (let i = 0; i < 64; i++) {
+      const p = b[i]; if (!p) continue;
+      const r = Math.floor(i / 8);
+      const adv = p.k ? 0 : (p.c === bottom ? 7 - r : r) * 3; // pushing forward
+      const v = (p.k ? 175 : 100) + adv + (i % 8 > 1 && i % 8 < 6 ? 4 : 0);
+      s += p.c === color ? v : -v;
+    }
+    return s;
+  },
+  search(b, color, bottom, depth, alpha, beta) {
+    const ms = CK.moves(b, color, bottom);
+    if (!ms.length) return -100000 - depth;
+    if (depth === 0) return CK.score(b, color, bottom);
+    const other = color === 'r' ? 'b' : 'r';
+    for (const m of ms.sort((x, y) => y.caps.length - x.caps.length)) {
+      const v = -CK.search(CK.apply(b, m, bottom), other, bottom, depth - 1, -beta, -alpha);
+      if (v >= beta) return beta;
+      if (v > alpha) alpha = v;
+    }
+    return alpha;
+  },
+  best(b, color, bottom, lvl) {
+    const depth = [0, 1, 3, 5, 7, 9][lvl], noise = [0, 120, 50, 15, 3, 0][lvl];
+    const other = color === 'r' ? 'b' : 'r';
+    let best = null;
+    for (const m of CK.moves(b, color, bottom)) {
+      const raw = -CK.search(CK.apply(b, m, bottom), other, bottom, depth - 1, -1e9, 1e9);
+      const v = raw + (Math.random() - 0.5) * 2 * noise;
+      if (!best || v > best.v) best = { m, v, raw };
+    }
+    return best;
+  },
+};
+games.checkers = {
+  b: null, mine: 'r', bottom: 'r', sel: null, last: null, quiet: 0,
+  start() {
+    this.mine = youFirst() ? 'r' : 'b'; this.bottom = this.mine; this.b = CK.start(this.bottom); this.sel = null; this.last = null; this.quiet = 0;
+    this.turn = 'r'; // red moves first
+    this.draw(); lyraSays('start', `He plays ${this.mine === 'r' ? 'red and moves first' : 'black, so you move first'}.`);
+    if (this.turn !== this.mine) this.herMove(); else setStatus('Your move.');
+  },
+  draw() {
+    const legal = this.turn === this.mine && !over ? CK.moves(this.b, this.mine, this.bottom) : [];
+    const targets = this.sel !== null ? legal.filter((m) => m.path[0] === this.sel).map((m) => m.path[m.path.length - 1]) : [];
+    let html = '';
+    for (let i = 0; i < 64; i++) {
+      const r = Math.floor(i / 8), c = i % 8, p = this.b[i];
+      const cls = ['sq', (r + c) % 2 ? 'd' : 'l', this.last?.includes(i) ? 'last' : '', this.sel === i ? 'sel' : '', targets.includes(i) ? 'to' : ''].join(' ');
+      html += `<div class="${cls}" data-i="${i}">${p ? `<div class="man ${p.c}">${p.k ? '♛' : ''}</div>` : ''}</div>`;
+    }
+    $('#boardWrap').innerHTML = `<div class="board checkers">${html}</div>`;
+  },
+  click(i) {
+    i = Number(i);
+    if (over || herTurn || this.turn !== this.mine) return;
+    const legal = CK.moves(this.b, this.mine, this.bottom);
+    if (this.sel !== null) {
+      const m = legal.find((x) => x.path[0] === this.sel && x.path[x.path.length - 1] === i);
+      if (m) { this.play(m, true); return; }
+    }
+    this.sel = legal.some((x) => x.path[0] === i) ? i : null;
+    if (this.sel === null && this.b[i]?.c === this.mine && legal.some((x) => x.caps.length)) setStatus('You have a capture: jumping is a must.');
+    this.draw();
+  },
+  play(m, byYou) {
+    const before = this.b;
+    this.b = CK.apply(this.b, m, this.bottom); this.sel = null; this.last = m.path; history.push(m.path.join('-')); plySinceTalk++;
+    this.quiet = m.caps.length ? 0 : this.quiet + 1;
+    const crowned = !before[m.path[0]].k && this.b[m.path[m.path.length - 1]].k;
+    this.turn = this.turn === 'r' ? 'b' : 'r';
+    this.draw();
+    if (this.finished()) return true;
+    if (m.caps.length >= 2) lyraSays('capture', byYou ? `He just took ${m.caps.length} of your pieces in one go.` : `You just took ${m.caps.length} of his pieces in one go.`);
+    else if (crowned) lyraSays('capture', byYou ? 'He just got a king.' : 'You just got a king.');
+    if (byYou) this.herMove(); else setStatus('Your move.');
+    return false;
+  },
+  async herMove() {
+    herTurn = true; setStatus('Lyra is thinking…'); $('#face').classList.add('thinking');
+    await sleep(350);
+    const best = CK.best(this.b, this.turn, this.bottom, level());
+    $('#face').classList.remove('thinking'); herTurn = false;
+    if (over || !best) return;
+    this.play(best.m, false);
+    if (!over && best.raw > 300) lyraSays('winning', 'You are a few pieces up.');
+    else if (!over && best.raw < -300) lyraSays('losing', 'You are a few pieces down.');
+  },
+  finished() {
+    if (!CK.moves(this.b, this.turn, this.bottom).length) { const youWon = this.turn !== this.mine; endGame(youWon ? 'you' : 'lyra', youWon ? 'No moves left for Lyra. You win!' : 'You have no moves left. Lyra wins.'); return true; }
+    if (this.quiet >= 80) { endGame('draw', '40 moves each with no capture. A draw.'); return true; }
+    return false;
+  },
+  takeBack() { setStatus('No take-backs in checkers. Start a new game if you like.'); },
+};
+
+// ---------------- Connect Four ----------------
+const C4 = {
+  W: 7, H: 6,
+  drop(g, col, who) { for (let r = C4.H - 1; r >= 0; r--) if (!g[r * 7 + col]) { const n = g.slice(); n[r * 7 + col] = who; return n; } return null; },
+  lines() {
+    if (C4._l) return C4._l;
+    const L = [];
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+      const cells = [0, 1, 2, 3].map((k) => [r + dr * k, c + dc * k]);
+      if (cells.every(([rr, cc]) => rr >= 0 && rr < 6 && cc >= 0 && cc < 7)) L.push(cells.map(([rr, cc]) => rr * 7 + cc));
+    }
+    return (C4._l = L);
+  },
+  winner(g) { for (const l of C4.lines()) if (g[l[0]] && l.every((i) => g[i] === g[l[0]])) return { who: g[l[0]], line: l }; return null; },
+  score(g, me) {
+    const you = me === 'y' ? 'r' : 'y';
+    let s = 0;
+    for (const l of C4.lines()) {
+      const a = l.filter((i) => g[i] === me).length, b = l.filter((i) => g[i] === you).length;
+      if (a && b) continue;
+      s += [0, 1, 6, 40, 0][a] - [0, 1, 7, 50, 0][b];
+    }
+    for (let r = 0; r < 6; r++) s += (g[r * 7 + 3] === me ? 4 : g[r * 7 + 3] === you ? -4 : 0);
+    return s;
+  },
+  search(g, who, depth, alpha, beta) {
+    const w = C4.winner(g);
+    if (w) return w.who === who ? 100000 + depth : -100000 - depth;
+    if (g.every(Boolean)) return 0;
+    if (!depth) return C4.score(g, who);
+    const other = who === 'y' ? 'r' : 'y';
+    for (const c of [3, 2, 4, 1, 5, 0, 6]) {
+      const n = C4.drop(g, c, who); if (!n) continue;
+      const v = -C4.search(n, other, depth - 1, -beta, -alpha);
+      if (v >= beta) return beta;
+      if (v > alpha) alpha = v;
+    }
+    return alpha;
+  },
+  best(g, who, lvl) {
+    const depth = [0, 1, 2, 4, 6, 8][lvl], noise = [0, 60, 25, 6, 1, 0][lvl], other = who === 'y' ? 'r' : 'y';
+    let best = null;
+    for (const c of [3, 2, 4, 1, 5, 0, 6]) {
+      const n = C4.drop(g, c, who); if (!n) continue;
+      const raw = -C4.search(n, other, depth - 1, -1e9, 1e9), v = raw + (Math.random() - 0.5) * 2 * noise;
+      if (!best || v > best.v) best = { c, v, raw };
+    }
+    return best;
+  },
+};
+games.connect4 = {
+  g: null, mine: 'r', win: null,
+  start() { this.g = Array(42).fill(null); this.mine = 'r'; this.win = null; this.turn = youFirst() ? 'r' : 'y'; this.draw(); lyraSays('start', `He plays red${youFirst() ? ' and goes first' : ', you go first'}.`); if (this.turn !== this.mine) this.herMove(); else setStatus('Your move: pick a column.'); },
+  draw() { $('#boardWrap').innerHTML = `<div class="c4">${this.g.map((v, i) => `<div class="cell ${v || ''} ${this.win?.includes(i) ? 'win' : ''}" data-col="${i % 7}"></div>`).join('')}</div>`; },
+  click(col) { if (over || herTurn || this.turn !== this.mine) return; const n = C4.drop(this.g, Number(col), this.mine); if (!n) return; this.play(n, true); },
+  play(n, byYou) {
+    this.g = n; history.push('x'); plySinceTalk++; this.turn = this.turn === 'r' ? 'y' : 'r';
+    const w = C4.winner(this.g); this.win = w?.line || null; this.draw();
+    if (w) return endGame(w.who === this.mine ? 'you' : 'lyra', w.who === this.mine ? 'Four in a row. You win!' : 'Four in a row. Lyra wins.');
+    if (this.g.every(Boolean)) return endGame('draw', 'The board is full. A draw.');
+    if (byYou) this.herMove(); else setStatus('Your move: pick a column.');
+  },
+  async herMove() {
+    herTurn = true; setStatus('Lyra is thinking…'); $('#face').classList.add('thinking'); await sleep(350);
+    const b = C4.best(this.g, 'y', level()); $('#face').classList.remove('thinking'); herTurn = false;
+    if (over || !b) return;
+    // she blocked a win of his, or set up her own
+    const yourWin = C4.drop(this.g, b.c, 'r') && C4.winner(C4.drop(this.g, b.c, 'r'))?.who === 'r';
+    this.play(C4.drop(this.g, b.c, 'y'), false);
+    if (!over && yourWin) lyraSays('good', 'You just blocked his four in a row.');
+    else if (!over && b.raw > 50000) lyraSays('winning', 'You can see a win coming.');
+  },
+  takeBack() { setStatus('No take-backs in Connect Four.'); },
+};
+
+// ---------------- tic-tac-toe ----------------
+const TL = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+const tWin = (g) => TL.find((l) => g[l[0]] && g[l[0]] === g[l[1]] && g[l[1]] === g[l[2]]);
+function tMinimax(g, who, me) {
+  const w = tWin(g); if (w) return g[w[0]] === me ? 10 : -10;
+  if (g.every(Boolean)) return 0;
+  const vals = []; for (let i = 0; i < 9; i++) if (!g[i]) { const n = g.slice(); n[i] = who; vals.push(tMinimax(n, who === 'x' ? 'o' : 'x', me) * 0.9); }
+  return who === me ? Math.max(...vals) : Math.min(...vals);
+}
+games.tictactoe = {
+  g: null, mine: 'x',
+  start() { this.g = Array(9).fill(null); this.mine = youFirst() ? 'x' : 'o'; this.turn = 'x'; this.win = null; this.draw(); lyraSays('start', `He plays ${this.mine.toUpperCase()}.`); if (this.turn !== this.mine) this.herMove(); else setStatus('Your move.'); },
+  draw() { $('#boardWrap').innerHTML = `<div class="ttt">${this.g.map((v, i) => `<div class="cell ${v || ''} ${this.win?.includes(i) ? 'win' : ''}" data-cell="${i}">${v ? v.toUpperCase() : ''}</div>`).join('')}</div>`; },
+  click(i) { i = Number(i); if (over || herTurn || this.turn !== this.mine || this.g[i]) return; this.play(i, true); },
+  play(i, byYou) {
+    this.g[i] = this.turn; history.push(String(i)); plySinceTalk++; this.turn = this.turn === 'x' ? 'o' : 'x';
+    const w = tWin(this.g); this.win = w || null; this.draw();
+    if (w) return endGame(this.g[w[0]] === this.mine ? 'you' : 'lyra', this.g[w[0]] === this.mine ? 'Three in a row. You win!' : 'Three in a row. Lyra wins.');
+    if (this.g.every(Boolean)) return endGame('draw', "It's a draw.");
+    if (byYou) this.herMove(); else setStatus('Your move.');
+  },
+  async herMove() {
+    herTurn = true; setStatus('Lyra is thinking…'); await sleep(400); herTurn = false;
+    if (over) return;
+    const her = this.turn, free = this.g.map((v, i) => (v ? null : i)).filter((i) => i !== null);
+    const slip = [0, 0.6, 0.35, 0.15, 0.05, 0][level()];
+    let pick;
+    if (Math.random() < slip) pick = free[Math.floor(Math.random() * free.length)];
+    else { let best = -Infinity; for (const i of free) { const n = this.g.slice(); n[i] = her; const v = tMinimax(n, her === 'x' ? 'o' : 'x', her) + Math.random() * 0.01; if (v > best) { best = v; pick = i; } } }
+    this.play(pick, false);
+  },
+  takeBack() { setStatus('No take-backs in tic-tac-toe.'); },
+};
+
+// ---------------- picking a game ----------------
+function pick(game) {
+  current = game;
+  document.querySelectorAll('#picker button').forEach((b) => b.classList.toggle('active', b.dataset.game === game));
+  $('#talkLayout').hidden = game !== 'talk';
+  $('#boardLayout').hidden = game === 'talk';
+  if (game === 'talk') return;
+  $('#takeBack').hidden = game !== 'chess';
+  over = true; herTurn = false; history = [];
+  $('#moves').textContent = '';
+  setStatus('Press New game to play.');
+  $('#bubble').textContent = `${NAMES[game]}? Press New game when you're ready.`;
+  const g = games[game];
+  if (game === 'chess') { g.ch = new Chess(); g.mine = youFirst() ? 'w' : 'b'; g.last = null; g.sel = null; g.draw(); }
+  if (game === 'checkers') { g.mine = youFirst() ? 'r' : 'b'; g.bottom = g.mine; g.b = CK.start(g.bottom); g.last = null; g.sel = null; g.turn = 'r'; g.draw(); }
+  if (game === 'connect4') { g.g = Array(42).fill(null); g.win = null; g.draw(); }
+  if (game === 'tictactoe') { g.g = Array(9).fill(null); g.win = null; g.draw(); }
+}
+$('#picker').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.game); });
+$('#newGame').addEventListener('click', () => { over = false; herTurn = false; history = []; plySinceTalk = 99; games[current].start(); });
+$('#takeBack').addEventListener('click', () => games[current].takeBack?.());
+$('#resign').addEventListener('click', () => { if (!over) endGame('lyra', 'You resigned. Lyra wins.'); });
+pick('chess');
+
+// ---------------- talk games: played in a chat with her (the same brain as everywhere) ----------------
+const TALK = [
+  ['20 Questions', 'Let\'s play 20 questions. You think of something and I\'ll guess.', 'She thinks of something, you ask yes/no questions.'],
+  ['Trivia', 'Let\'s play trivia! Ask me questions, a mix of topics, and keep score.', 'Questions on any topic, with a score.'],
+  ['Riddles', 'Let\'s play riddles. Give me one.', 'One riddle at a time, hints if you\'re stuck.'],
+  ['Word chain', 'Let\'s play word chain. You start.', 'Each word starts with the last letter of the one before.'],
+  ['Hangman', 'Let\'s play hangman. You pick the word.', 'Guess the word one letter at a time.'],
+  ['Story game', 'Let\'s play the story game: we take turns adding a line. You start.', 'Build a story together, a line each.'],
+  ['Name that tune', 'Let\'s play name that tune! Play a song and I\'ll guess it.', 'She plays a song in a Discord call, you guess it.'],
+];
+$('#talkCards').innerHTML = TALK.map(([n, , d], i) => `<button data-t="${i}"><b>${esc(n)}</b><span>${esc(d)}</span></button>`).join('');
+$('#talkCards').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) sendChat(TALK[Number(b.dataset.t)][1]); });
+async function sendChat(text) {
+  if (!text.trim()) return;
+  const chat = $('#chat');
+  chat.insertAdjacentHTML('beforeend', `<div class="m me">${esc(text)}</div>`);
+  chat.scrollTop = chat.scrollHeight;
+  const wait = document.createElement('div'); wait.className = 'm her'; wait.textContent = '…'; chat.append(wait);
+  try { const r = await api('/api/chat', { method: 'POST', body: { text, name: 'Chris' } }); wait.textContent = r.reply || '(no answer)'; }
+  catch (err) { wait.textContent = `(${err.message})`; }
+  chat.scrollTop = chat.scrollHeight;
+}
+$('#chatForm').addEventListener('submit', (e) => { e.preventDefault(); const t = $('#chatInput').value; $('#chatInput').value = ''; sendChat(t); });
+</script>
+</body>
+</html>
