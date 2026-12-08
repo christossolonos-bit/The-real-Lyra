@@ -13,6 +13,7 @@ import { setPersona } from '../persona.js';
 import * as memory from '../memory.js';
 import { sessions, leaveChannel, joinChannel } from '../voice/session.js';
 import { siteRooms, joinSiteCall, leaveSiteCall } from '../site.js';
+import { godsEyeStatus, startGodsEye, stopGodsEye } from '../godseye.js';
 import { sttEngine, transcribeSpeech } from '../voice/stt.js';
 import * as pcMic from '../voice/pcMic.js';
 import { synthesize } from '../voice/fishAudio.js';
@@ -169,6 +170,11 @@ function buildRoutes(bot) {
     r('GET', '/api/site/rooms', () => siteRooms()),
     r('POST', '/api/site/call/join', ({ body }) => joinSiteCall(body.room)),
     r('POST', '/api/site/call/leave', () => leaveSiteCall()),
+
+    // God's Eye View on this PC (godseye.js): start and stop it like joining a call, so her gods_eye tool has a globe to ask
+    r('GET', '/api/godseye', () => godsEyeStatus()),
+    r('POST', '/api/godseye/start', () => startGodsEye()),
+    r('POST', '/api/godseye/stop', () => stopGodsEye()),
 
     // Live activity feed (Server-Sent Events).
     r('GET', '/api/events', ({ req, res }) => {

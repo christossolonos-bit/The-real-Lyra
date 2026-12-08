@@ -6,11 +6,14 @@
 // public cameras (she can look at a camera's snapshot), ALPR reader locations, and a link that shows it all on the
 // globe (opened in his browser when he asks). The one limit he agreed to: she never singles out and follows a
 // specific person on a camera.
-import { exec } from 'node:child_process';
+import { exec, execFile, spawn } from 'node:child_process';
+import { existsSync, openSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './config.js';
 import { activity } from './events.js';
 
 const BASE = () => (process.env.GODSEYE_URL || 'http://localhost:4173').replace(/\/+$/, '');
-const NOT_RUNNING = "God's Eye View isn't running on this PC right now. Chris starts it from Pinokio (or `npm run dev` in its folder); say so and offer to try again once it's up.";
+const NOT_RUNNING = "God's Eye View isn't running on this PC right now. Chris starts it with the God's Eye View button on her dashboard; say so and offer to try again once it's up.";
 
 let rpcId = 0;
 async function rpc(method, params, timeoutMs = 60_000) {
@@ -121,3 +124,75 @@ export const GODSEYE_TOOLS = {
     run: godsEyeTool,
   },
 };
+
+// ---- Starting and stopping God's Eye View from the dashboard (like joining a call) ----
+// GODSEYE_DIR is the clone (default D:/gods-eye-view). It needs Node 24: GODSEYE_NODE, else <dir>/.node24/node.exe, else plain node.
+const DIR = () => process.env.GODSEYE_DIR || 'D:/gods-eye-view';
+const PID_FILE = () => path.join(DATA_DIR, 'godseye.pid');
+let starting = null;
+let lastError = '';
+let stopping = false;
+
+function nodeBin() {
+  if (process.env.GODSEYE_NODE) return process.env.GODSEYE_NODE;
+  const local = path.join(DIR(), '.node24', 'node.exe');
+  return existsSync(local) ? local : 'node';
+}
+
+async function isUp() {
+  try {
+    const r = await fetch(`${BASE()}/mcp`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), signal: AbortSignal.timeout(3000),
+    });
+    return r.ok;
+  } catch { return false; }
+}
+
+function savedPid() {
+  try { return Number(readFileSync(PID_FILE(), 'utf8')) || 0; } catch { return 0; }
+}
+
+export async function godsEyeStatus() {
+  const running = await isUp();
+  return { running, starting: !!starting && !running, url: BASE(), ours: running && !!savedPid(), installed: existsSync(path.join(DIR(), 'node_modules', 'vite')), error: running ? '' : lastError };
+}
+
+export async function startGodsEye() {
+  if (await isUp()) return godsEyeStatus();
+  if (starting) return godsEyeStatus();
+  const vite = path.join(DIR(), 'node_modules', 'vite', 'bin', 'vite.js');
+  if (!existsSync(vite)) throw Object.assign(new Error(`God's Eye View isn't installed in ${DIR()} (run npm ci there, or set GODSEYE_DIR)`), { status: 400 });
+  const port = new URL(BASE()).port || '4173';
+  const log = openSync(path.join(DATA_DIR, 'godseye.log'), 'w');
+  lastError = '';
+  stopping = false;
+  const child = spawn(nodeBin(), [vite, '--port', port, '--strictPort'], { cwd: DIR(), stdio: ['ignore', log, log], windowsHide: true });
+  child.on('error', (e) => { lastError = e.message; });
+  child.on('exit', (code) => { if (code && !stopping) lastError = `It stopped (exit ${code}); see data/godseye.log`; rmSync(PID_FILE(), { force: true }); });
+  writeFileSync(PID_FILE(), String(child.pid));
+  activity('godseye', { message: "🌍 Starting God's Eye View" });
+  // The first start loads camera catalogs, so give it up to 2 minutes.
+  starting = (async () => {
+    for (let i = 0; i < 60 && child.exitCode === null; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (await isUp()) return true;
+    }
+    if (child.exitCode === null && !lastError) lastError = 'It did not answer within 2 minutes; see data/godseye.log';
+    return false;
+  })().finally(() => { starting = null; catalog.at = 0; });
+  return godsEyeStatus();
+}
+
+export async function stopGodsEye() {
+  const pid = savedPid();
+  if (!pid) {
+    if (await isUp()) throw Object.assign(new Error("God's Eye View was started outside Lyra, so close it where it was started"), { status: 409 });
+    return godsEyeStatus();
+  }
+  stopping = true;
+  await new Promise((res) => execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => res()));
+  rmSync(PID_FILE(), { force: true });
+  activity('godseye', { message: "🌍 Stopped God's Eye View" });
+  return godsEyeStatus();
+}

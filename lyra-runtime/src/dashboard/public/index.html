@@ -207,6 +207,10 @@
           <div id="vcList"><div class="empty">Turn the bot on to see voice channels.</div></div>
           <div id="siteCallList"></div>
         </div>
+        <div class="panel" style="margin-bottom:16px">
+          <h2>God's Eye View</h2>
+          <div id="gevBox"><div class="empty">Checking…</div></div>
+        </div>
         <div class="panel">
           <h2>Servers</h2>
           <ul class="list" id="guildList"></ul>
@@ -617,6 +621,33 @@ $('#siteCallList').addEventListener('click', async (e) => {
   } catch (err) { toast(err.message); }
   loadSiteCalls();
 });
+// ---- God's Eye View on this PC: start it like joining a call, so she can look at the live world ----
+async function loadGodsEye() {
+  const g = await api('/api/godseye').catch(() => null);
+  if (!g) return;
+  const state = g.running ? 'running' : g.starting ? 'starting… (up to 2 min)' : 'off';
+  const meta = !g.installed && !g.running ? 'Not installed in its folder yet.'
+    : g.error ? esc(g.error)
+    : g.running ? `<a href="${esc(g.url)}" target="_blank" rel="noopener" style="color:inherit">Open the globe</a>`
+    : 'Start it so Lyra can see planes, ships, quakes and cameras.';
+  const btn = g.running
+    ? (g.ours ? '<button class="btn danger" data-gev="stop">Stop</button>' : '<span class="faint">started outside Lyra</span>')
+    : `<button class="btn ghost" data-gev="start" ${g.starting ? 'disabled' : ''}>${g.starting ? 'Starting…' : 'Start'}</button>`;
+  $('#gevBox').innerHTML = `<div class="vc ${g.running ? 'joined' : ''}"><div><div class="name">🌍 God's Eye View · ${state}</div><div class="meta">${meta}</div></div>${btn}</div>`;
+  if (g.starting) setTimeout(loadGodsEye, 3000);
+}
+$('#gevBox').addEventListener('click', async (e) => {
+  const what = e.target.dataset.gev;
+  if (!what) return;
+  e.target.disabled = true;
+  try {
+    await api('/api/godseye/' + what, { method: 'POST' });
+    toast(what === 'start' ? "Starting God's Eye View" : "Stopped God's Eye View");
+  } catch (err) { toast(err.message); }
+  loadGodsEye();
+});
+loadGodsEye();
+setInterval(() => { if (!document.hidden) loadGodsEye(); }, 15000);
 $('#vcList').addEventListener('click', async (e) => {
   const { join, leave } = e.target.dataset;
   if (!join && !leave) return;
