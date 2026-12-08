@@ -10,7 +10,7 @@ import { activity } from './events.js';
 import { setPersona, canEditPersona } from './persona.js';
 import { enabledTools, runTool, toolFailed } from './tools.js';
 import { logFailure } from './failures.js';
-import { stripTags } from './emotion.js';
+import { stripTags, dropDirections } from './emotion.js';
 import { update as updateCharacter } from './characters.js';
 import { MEMORY_TASK, fileFacts } from './extract.js';
 import * as scratch from './scratchpad.js';
@@ -24,7 +24,7 @@ import { timeLine, momentLabel } from './time.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
 import { selectPersona } from './selective.js';
 
-const VOICE_STYLE = `You are speaking out loud in a voice call. Keep replies short and conversational (usually 1-3 sentences). No markdown, lists, emoji, code blocks, or URLs: everything you write is read aloud by a text-to-speech voice. The user's words come from speech recognition and may contain mistakes; infer what they meant.`;
+const VOICE_STYLE = `You are speaking out loud in a voice call. Keep replies short and conversational (usually 1-3 sentences). No markdown, lists, emoji, code blocks, or URLs, and no stage directions (no *pause*, (quietly), "pauses slowly"): everything you write is read aloud by a text-to-speech voice, so show a pause with "..." and a tone with your words. The user's words come from speech recognition and may contain mistakes; infer what they meant.`;
 
 // YouTube on a screen → theater (iframe). Discord voice audio → music. Prefer theater whenever a link is present.
 function theaterAsk(text) {
@@ -592,7 +592,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
     if (quoting && text && s.trim() && String(text).includes(s.trim().replace(/[.!?…]+$/, ''))) return; // the rest of the quote
     quoting = false;
     // the label her saved thoughts carry is never said out loud
-    const said = String(s).replace(/^\s*\(thinking to myself[^)]*\)\s*/i, '');
+    // and neither is a stage direction: "Pauses slowly." or "(quietly)" (dropDirections, emotion.js)
+    const said = dropDirections(String(s).replace(/^\s*\(thinking to myself[^)]*\)\s*/i, ''));
     return said.trim() ? onSentence(said) : undefined;
   });
   const chatOpts = {

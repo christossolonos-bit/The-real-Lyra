@@ -20,6 +20,7 @@ import * as pressure from '../pressure.js';
 import { respond, ownerName } from '../companion.js';
 import { addMessage, markGreeted, addObligation, obligationsFor, reachCard, markAskedReach, markReached } from '../memory.js';
 import { activity } from '../events.js';
+import { speakable } from '../emotion.js';
 import { synthesize, audioStream } from './fishAudio.js';
 import { transcribeSpeech } from './stt.js';
 import { liveConnected, broadcastSpeech } from '../avatarLive.js';
@@ -440,6 +441,8 @@ class VoiceSession {
 
   // Queues a line of speech. TTS downloads right away so the next sentence is ready when this one ends.
   say(text, turn = this.turn) {
+    text = speakable(text); // no *pause*, (quietly) or "Pauses slowly." read out (emotion.js)
+    if (!text) return;
     const clip = synthesize(text);
     clip.catch(() => {}); // surfaced in pump()
     this.speech.push({ turn, clip, text });

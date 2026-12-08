@@ -161,6 +161,25 @@ export function parseSentence(sentence) {
 
 export const stripTags = (text) => text.replace(TAG, ' ').replace(/[ \t]+/g, ' ').trim();
 
+// Stage directions she writes but must never say out loud (Chris, 2026-12-09: "Lyra is saying out loud stage
+// directions like 'pauses slowly'"). A sentence that is only a direction ("Pauses slowly.", "Quietly.", "A beat."),
+// and brackets that hold one ("(pauses)", "(softly)"), are dropped. *Actions* in stars are left for parseSentence,
+// which turns the known ones into hologram gestures; speakable() below removes them for a plain voice.
+const DIRECTION = String.raw`(?:she |lyra )?(?:\w+ly\s+)?(?:a\s+)?(?:long\s+|short\s+|small\s+|brief\s+|little\s+|soft\s+|quiet\s+)?(?:pause[sd]?|pausing|beat|sighs?|sighing|laughs?|laughing|chuckles?|chuckling|giggles?|smiles?|smiling|grins?|grinning|smirks?|shrugs?|nods?|winks?|blushes|frowns?|winces?|leans? in|tilts? (?:her|my) head|looks? (?:away|down|up)|glances?|blinks?|hums?|exhales?|inhales?|breathes?(?: out| in)?|clears? (?:her|my) throat|whispers?|whispering|swallows?|hesitates?|softly|quietly|gently|warmly|dryly|dry|deadpan|flatly|teasing|wistfully|thoughtfully)`;
+// a whole sentence that is only a direction: "she does it" forms ("Smiles warmly.", "Pauses slowly.", "A long pause.",
+// "Quietly."), never a command to someone ("Smile more, Chris!", "Pause the music.")
+const BARE_DIRECTION = new RegExp(String.raw`^\s*[\[(*_]*\s*(?:she |lyra )?(?:\w+ly\s+)?(?:` +
+  String.raw`(?:a\s+)?(?:long\s+|short\s+|small\s+|brief\s+|little\s+)?(?:pause|beat)|pauses|paused|pausing|sighs|laughs|chuckles|giggles|smiles|grins|smirks|shrugs|nods|winks|blushes|frowns|winces|leans in|tilts her head|looks (?:away|down|up)|glances (?:away|over|up|down)|blinks|hums|exhales|inhales|breathes(?: out| in)?|clears her throat|whispers|swallows|hesitates|softly|quietly|gently|warmly|dryly|dry|deadpan|flatly|wistfully|thoughtfully` +
+  String.raw`)(?:\s+(?:\w+ly|for a (?:moment|second|beat)|again|a little|then|and \w+s))*\s*[\])*_]*\s*[.…]*\s*$`, 'i');
+const BRACKET_DIRECTION = new RegExp(String.raw`[(\[]\s*${DIRECTION}(?:[\s,]+[a-z']+){0,5}\s*[)\]]`, 'gi');
+export function dropDirections(sentence) {
+  const s = String(sentence || '');
+  if (BARE_DIRECTION.test(s)) return '';
+  return s.replace(BRACKET_DIRECTION, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+}
+// for a plain voice (Discord calls): no directions, no *actions*, no feeling tags
+export const speakable = (text) => dropDirections(stripTags(String(text || '')).replace(/\*[^*\n]{1,60}\*/g, ' ').replace(/(^|\s)_[^_\n]{1,40}_(?=\s|$)/g, ' ')).replace(/\s+/g, ' ').trim();
+
 // Fallback when a sentence carries no tag: a rough read of the words themselves.
 export function guessFromReply(text) {
   const f = {};
