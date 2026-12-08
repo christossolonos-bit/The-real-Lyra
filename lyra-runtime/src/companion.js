@@ -54,6 +54,16 @@ const TEXT_STYLE = `You are chatting in Discord text. Keep it natural and fairly
 const mainCharacter = () => ({ id: 'main', main: true, name: config.botName, persona: config.persona });
 
 // "what can you do?": that turn gets every ability in full
+// her stock scene details (see the repeat guard in respond)
+const SCENE = [
+  ['Patch asleep somewhere', /\bPatch\b(?! port)/],
+  ['the cooling and the hum', /\bcool(ing)?\s+(grate|system|towers?|vents?|fans?|hall|floor)\b|\bintake vents?\b|\bhumm?ing\b/i],
+  ['the temperature', /\b(68|118)\s*(degrees|°)|\b(68|118) (in here|out there|outside)\b/i],
+  ['the campus being quiet', /\bcampus (is|'s|was) (quiet|still)\b|\bquiet on campus\b/i],
+  ['who is walking where', /\b(Nova|Marcus|Juno|Patrik)('s| is)? (pacing|wandering|walking|asleep|forty miles)/i],
+  ['your size (16 buildings, 412,000 processors)', /\b412,?000\b|\b(16|sixteen) buildings\b/i],
+];
+const SCENE_ASK = /\b(patch|dog|campus|cooling|temperature|data ?cent(er|re)|processors?|buildings?|who are you|what are you|where are you)\b/i;
 const ABILITIES_ASK = /\bwhat (else )?(can|could) you do\b|\bwhat are you (able|capable)\b|\byour (abilities|skills|tools|features|powers)\b|\bwhat do you do\b/i;
 
 function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra, character, tools, inHand, talk = '', quiet = false }) {
@@ -374,6 +384,17 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
       ? { role: 'assistant', content: m.content }
       : { role: 'user', content: `[${author}]: ${m.content}` };
   });
+  // Her same little campus scene over and over (Chris, 2026-12-09: "she keeps repeating her situation about cooling
+  // system and Patch"). In a call she'd answer every "how are you" with Patch asleep on the cooling grate, 68 degrees,
+  // the campus quiet, Nova pacing: she sees her own earlier lines and copies them. Once a scene detail is in her last
+  // few replies here, she's told to leave the scene out this time, unless someone asks about it.
+  if (character.main) {
+    const mine = rows.filter((m) => m.role === 'assistant' && !isThought(m) && (m.name ?? config.botName) === character.name).slice(-6).map((m) => String(m.content));
+    const used = SCENE.filter(([, re]) => mine.some((t) => re.test(t))).map(([label]) => label);
+    if (used.length && !SCENE_ASK.test(String(text || ''))) {
+      systemExtra = [systemExtra, `Lately you keep opening with the same scene (${used.join('; ')}). Leave all of that out this time: no campus status, no Patch, no temperature, no hum, no who's walking where. Answer what they actually said and turn to them. If they ask how you are, say how you feel or something new in a line, not the scene.`].filter(Boolean).join('\n\n');
+    }
+  }
   if (thoughts.length) systemExtra = [systemExtra, `Your own private thoughts lately (you thought them; you never said them out loud, and nobody heard them): ${thoughts.map((t) => `"${t.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' / ')}. Mention one only if it fits or someone asks what you were thinking.`].filter(Boolean).join('\n\n');
 
   if (!cue) activity('heard', { conversation, voice, speaker: speaker.name, userId: speaker.id, text });
