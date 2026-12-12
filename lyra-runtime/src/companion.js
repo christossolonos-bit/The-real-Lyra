@@ -22,6 +22,7 @@ import { theater } from './theater.js';
 import { core } from './core/index.js';
 import { timeLine, momentLabel } from './time.js';
 import * as followups from './followups.js';
+import * as portrait from './portrait.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
 import { selectPersona } from './selective.js';
 
@@ -404,6 +405,12 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
 
   // A follow-up that's due (followups.js): something they mentioned earlier is over by now, so she checks in once.
   const followup = !cue && perms.remember ? followups.dueFor(speaker.id) : null;
+  // Her portrait of Chris (portrait.js): the whole picture of him, whenever he's the one talking; rewritten weekly.
+  if (!cue && perms.owner && character.main) {
+    const line = portrait.portraitLine();
+    if (line) systemExtra = [systemExtra, line].filter(Boolean).join('\n\n');
+    portrait.refreshIfDue();
+  }
 
   if (!cue) activity('heard', { conversation, voice, speaker: speaker.name, userId: speaker.id, text });
   const started = Date.now();

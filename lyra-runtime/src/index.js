@@ -110,6 +110,9 @@ activity('sleep', { message: 'Sleep cycles armed' });
   });
 }
 
+// Her portrait of Chris (portrait.js): rewritten once a week; checked a few minutes after start, then when he talks
+setTimeout(async () => { try { (await import('./portrait.js')).refreshIfDue(); } catch {} }, 3 * 60_000).unref();
+
 // Lyra on the AI Evolution site (site.js): chat rooms only, one request per answer; follows the dashboard switch
 {
   const { startSite } = await import('./site.js');

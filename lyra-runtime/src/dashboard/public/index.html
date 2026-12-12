@@ -319,6 +319,7 @@
           <h2 style="margin:0" id="memTitle">Select someone</h2>
           <button class="btn danger" id="memForgetAll" hidden>Forget everything</button>
         </div>
+        <div id="portraitCard" hidden style="margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:12px"></div>
         <div id="personProfile" hidden style="margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:12px"></div>
         <div id="memList"><div class="empty">Pick a person to see what the bot remembers about them.</div></div>
         <form id="memAdd" class="row" style="margin-top:12px" hidden>
@@ -942,12 +943,33 @@ async function loadMemList() {
   $('#memTitle').textContent = memUser.name;
   $('#memForgetAll').hidden = false; $('#memAdd').hidden = false;
   const userId = memUser.id;
-  const [rows, profile] = await Promise.all([api(`/api/memories/${userId}`), api(`/api/profiles/${userId}`).catch(() => null)]);
+  const [rows, profile, pic] = await Promise.all([api(`/api/memories/${userId}`), api(`/api/profiles/${userId}`).catch(() => null), api(`/api/portrait/${userId}`).catch(() => null)]);
   if (memUser?.id !== userId) return;
+  renderPortrait(pic);
   renderPersonProfile(profile);
   $('#memList').innerHTML = rows.map((r) => `<div class="mem"><div class="text">${esc(r.content)}<div class="meta">#${r.id} · ${ago(r.created_at)}</div></div><button title="Forget" data-forget="${r.id}">✕</button></div>`).join('')
     || '<div class="empty">Nothing remembered.</div>';
 }
+// Her portrait of Chris (portrait.js): only his own page has one
+function renderPortrait(res) {
+  const card = $('#portraitCard');
+  const p = res?.portrait;
+  if (!res?.owner) { card.hidden = true; card.innerHTML = ''; return; }
+  card.hidden = false;
+  card.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center">
+      <h3 style="margin:0">🪞 Her portrait of you</h3>
+      <button type="button" class="btn ghost" id="portraitRewrite">${p ? 'Rewrite now' : 'Write it now'}</button></div>
+    ${p ? `<div class="hint" style="margin:6px 0 10px">Written ${ago(p.at)} from ${p.memories} memories (${esc(p.reason)}). She rewrites it every week and keeps it in mind whenever you talk.</div>
+      <div style="white-space:pre-wrap;line-height:1.5">${esc(p.text)}</div>`
+    : '<div class="hint" style="margin-top:6px">Not written yet. She writes it once she remembers a few things about you, then every week.</div>'}`;
+}
+$('#portraitCard').addEventListener('click', async (e) => {
+  if (e.target.id !== 'portraitRewrite') return;
+  e.target.disabled = true; e.target.textContent = 'Writing… (up to a minute)';
+  try { await api('/api/portrait/rewrite', { method: 'POST' }); toast('Portrait rewritten'); }
+  catch (err) { toast(err.message); }
+  loadMemList();
+});
 function renderPersonProfile(p) {
   const card = $('#personProfile');
   if (!p || typeof p.frustration !== 'number') { card.hidden = true; card.innerHTML = ''; return; }
