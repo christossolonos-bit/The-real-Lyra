@@ -21,6 +21,7 @@ import { videoId as youtubeVideoId } from './theater-audio.js';
 import { theater } from './theater.js';
 import { core } from './core/index.js';
 import { timeLine, momentLabel } from './time.js';
+import * as followups from './followups.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
 import { selectPersona } from './selective.js';
 
@@ -401,6 +402,9 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   }
   if (thoughts.length) systemExtra = [systemExtra, `Your own private thoughts lately (you thought them; you never said them out loud, and nobody heard them): ${thoughts.map((t) => `"${t.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' / ')}. Mention one only if it fits or someone asks what you were thinking.`].filter(Boolean).join('\n\n');
 
+  // A follow-up that's due (followups.js): something they mentioned earlier is over by now, so she checks in once.
+  const followup = !cue && perms.remember ? followups.dueFor(speaker.id) : null;
+
   if (!cue) activity('heard', { conversation, voice, speaker: speaker.name, userId: speaker.id, text });
   const started = Date.now();
 
@@ -408,6 +412,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   // someone other than Chris: said right next to their message too, where even a small model can't miss it
   // (2026-11-25: "Chris, that's not fair. TestFriend doesn't know what they're talking about")
   if (!cue && !perms.owner) userContent += `\n\n(This message is from ${speaker.name}, not Chris. Answer ${speaker.name} directly, speaking to them as "you"; don't talk about them to Chris.)`;
+  // next to their message, where she can't miss it (in the system prompt she skipped it)
+  if (followup) userContent += `\n\n(${followups.followupLine(followup)})`;
   // Don't loop: she's shown what she just said and told to answer what was said now instead.
   // (the last 8: in voice a repeat can't be caught once spoken, 2026-11-25: "Just watching Patch sleep…" 3 times in
   // 13 minutes, and one "I'm not just a tool…" speech 3 times in a call)
@@ -695,6 +701,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
     })();
   }
 
+  if (followup && reply) followups.afterReply(followup, reply);
   // She's said it, so those are done.
   if (reply) for (const o of due) completeObligation(o.id, voice ? 'said in voice' : 'said in chat', speaker.id);
   if (due.length && reply) activity('obligation', { done: due.map((o) => `#${o.id} ${o.task}`), to: speaker.name, userId: speaker.id });
@@ -918,6 +925,7 @@ When there is a change, return {"summary": "<few words, e.g. more sarcastic>", "
 
 async function reflect({ speaker, text, reply, known, character = mainCharacter(), context = '', people = [{ id: speaker.id, name: speaker.name }], seen = '', moment = null }) {
   const allowPersona = canEditPersona(speaker.id);
+  const loops = permissions(speaker.id).remember; // follow-ups (followups.js) for the person speaking
   // On the active brain: OpenRouter models pick out facts and people far more reliably than the
   // small local model (quickJson falls back to Ollama when that's the brain).
   const result = await quickJson([
@@ -927,7 +935,8 @@ async function reflect({ speaker, text, reply, known, character = mainCharacter(
         `You maintain a companion bot named ${character.name}. Analyze the latest exchange below (the earlier lines are context, already handled) and reply with JSON containing:`,
         `1. ${MEMORY_TASK(people.map((p) => p.name), character.name)}`,
         allowPersona && PERSONA_TASK(speaker.name, character.name),
-        allowPersona ? `Format: {"facts": [...], "moments": [...], "persona_change": null | {...}}` : `Format: {"facts": [...], "moments": [...]}`,
+        loops && `3. ${followups.followupTask(speaker.id, speaker.name)}`,
+        `Format: {"facts": [...], "moments": [...]${loops ? ', "followups": [...], "closed": [...]' : ''}${allowPersona ? ', "persona_change": null | {...}' : ''}}`,
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -939,11 +948,13 @@ async function reflect({ speaker, text, reply, known, character = mainCharacter(
         (known.length ? `Already known about ${speaker.name}:\n${known.map((m) => `- ${m.content}`).join('\n')}\n\n` : '') +
         (context ? `Earlier in the conversation:\n${context}\n\n` : '') +
         (seen ? `How they seemed (what ${character.name}'s camera saw while they spoke):\n${seen}\n\n` : '') +
+        (loops ? `${timeLine()}\n\n` : '') +
         `Latest exchange:\n${speaker.name}: ${text}\n${character.name}: ${reply}`,
     },
   ]);
 
   await fileFacts(result?.facts, people, speaker.name, { moment, moments: result?.moments });
+  if (loops) followups.fileFollowups(speaker.id, speaker.name, result?.followups, result?.closed);
 
   const change = result?.persona_change;
   if (allowPersona && change && typeof change.persona === 'string' && change.persona.trim().length > 20) {
