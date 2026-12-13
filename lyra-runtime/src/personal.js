@@ -37,6 +37,15 @@ export function parseWhen(s, now = Date.now()) {
 }
 
 // ---------- reminders ----------
+// The clock time he named, as [text, hour, minutes, am/pm]: "at 8", "at 8:30pm", and (2026-12-13) any time with am/pm
+// ("for 5pm", "remind me 5 pm": "for 5pm" was saved for 4:24) or "for/by 17:00". Plain numbers after "for" are
+// left alone ("for 5 minutes", "for 2 people").
+function clockSaid(text) {
+  const t = String(text ?? '').toLowerCase();
+  return t.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?!\s*(?:min|hour|day|euro|€|%))/)
+    || t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])/)
+    || t.match(/\b(?:for|by|before|until|around)\s+([01]?\d|2[0-3])[:.](\d{2})()(?!\s*(?:min|hour))/);
+}
 let ownerSpokeAt = 0;
 export function noteOwnerTurn() { ownerSpokeAt = Date.now(); }
 
@@ -49,7 +58,7 @@ function reminderTool({ action, text = '', when: w = '', id = 0 }, ctx) {
     if (due < Date.now() - 60_000) return `Error: ${when(due)} has already passed. Check today's date and time in your prompt.`;
     // he named a clock time ("at 8pm", "at 10:30"): the reminder has to be at that time (2026-11-25: "at 8pm"
     // was passed as "in 8 hours" and saved for 8:42 am)
-    const said = String(ctx?.userText ?? '').toLowerCase().match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?!\s*(?:min|hour|day|euro|€|%))/);
+    const said = clockSaid(ctx?.userText);
     if (said) {
       let h = Number(said[1]);
       const m = Number(said[2] || 0);
