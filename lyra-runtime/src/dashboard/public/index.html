@@ -962,7 +962,20 @@ function renderPortrait(res) {
     ${p ? `<div class="hint" style="margin:6px 0 10px">Written ${ago(p.at)} from ${p.memories} memories (${esc(p.reason)}). She rewrites it every week and keeps it in mind whenever you talk.</div>
       <div style="white-space:pre-wrap;line-height:1.5">${esc(p.text)}</div>`
     : '<div class="hint" style="margin-top:6px">Not written yet. She writes it once she remembers a few things about you, then every week.</div>'}
-    ${rhythmsBlock(res.rhythms)}`;
+    ${rhythmsBlock(res.rhythms)}
+    ${reactionsBlock(res.reactions)}`;
+}
+// What lands with you (reactions.js): her replies scored by how you answered them, no model
+function reactionsBlock(r) {
+  if (!r) return '';
+  if (!r.enough) return `<h3 style="margin:16px 0 4px">🎯 What lands with you</h3><div class="hint">Still learning: ${r.pairs} of your answers so far.</div>`;
+  const lessons = r.lessons.length
+    ? r.lessons.map((l) => `<div>${l.good ? '✅' : '⚠️'} ${esc(l.text)}</div>`).join('')
+    : '<div class="hint">No clear pattern yet: her short, long, questioning and advising replies all land about the same with you. Lessons show here once one stands out.</div>';
+  const last = r.highlights.slice(-3).reverse().map((h) => `<div class="hint" style="margin-top:6px">${h.how === 'laughed' ? '😂' : '❤️'} ${esc(h.reply)}</div>`).join('');
+  return `<h3 style="margin:16px 0 4px">🎯 What lands with you</h3>
+    <div class="hint" style="margin-bottom:8px">From how you answered ${r.pairs} of her replies: you laughed at ${r.laughed}, liked ${r.liked}, corrected ${r.corrected} and said ${r.tooMuch} were too much.</div>
+    ${lessons}${last ? `<details style="margin-top:8px"><summary>Lately you laughed at or loved</summary>${last}</details>` : ''}`;
 }
 // Your rhythms (rhythms.js): counted from your own messages, no model
 function rhythmsBlock(r) {

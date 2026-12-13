@@ -483,3 +483,12 @@ export function messagesBy(userIds, since = 0) {
   if (!ids.length) return [];
   return db.prepare(`SELECT conversation, content, created_at FROM messages WHERE role = 'user' AND created_at >= ? AND user_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`).all(since, ...ids);
 }
+
+// Every line, in order, of the conversations someone took part in since a time (reactions.js pairs her replies
+// with what they said next; no model)
+export function conversationsOf(userIds, since = 0) {
+  const ids = [].concat(userIds).filter(Boolean);
+  if (!ids.length) return [];
+  const marks = ids.map(() => '?').join(',');
+  return db.prepare(`SELECT conversation, role, user_id, name, content, created_at FROM messages WHERE created_at >= ? AND conversation IN (SELECT DISTINCT conversation FROM messages WHERE user_id IN (${marks}) AND created_at >= ?) ORDER BY conversation, id`).all(since, ...ids, since);
+}

@@ -10,6 +10,7 @@ import { config, DATA_DIR } from './config.js';
 import { quickJson, oneReply } from './llm.js';
 import { listMemories, listContacts } from './memory.js';
 import { openFor } from './followups.js';
+import { reactions } from './reactions.js';
 import { activity } from './events.js';
 
 const FILE = path.join(DATA_DIR, 'portrait.json');
@@ -59,6 +60,8 @@ export async function rewritePortrait(reason = 'weekly') {
     if (rows.length < MIN_MEMORIES) throw new Error(`She only remembers ${rows.length} things about ${name} so far; the portrait needs at least ${MIN_MEMORIES}`);
     const old = portrait(userId);
     const loops = openFor(userId);
+    let react = null;
+    try { react = reactions(); } catch {}
     const lines = rows.map((r) => `- ${r.content}${r.feeling ? ` (seemed ${r.feeling})` : ''}${r.kind === 'moment' ? ' [moment]' : ''} [${day(r.created_at)}]`).join('\n');
     const messages = [
       {
@@ -78,6 +81,8 @@ export async function rewritePortrait(reason = 'weekly') {
         content:
           `Today is ${day(Date.now())}.\n\n` +
           (old ? `Your earlier portrait (${day(old.at)}):\n"""\n${old.text}\n"""\n\n` : '') +
+          (react?.enough && react.highlights.length ? `Replies of yours he laughed at or loved lately (for what lights him up and how to be with him):\n${react.highlights.map((h) => `- (${h.how}) ${h.reply}`).join('\n')}\n\n` : '') +
+          (react?.enough && react.lessons.length ? `What you've learned from how he reacts: ${react.lessons.map((l) => l.text).join('; ')}.\n\n` : '') +
           (loops.length ? `Things still ahead of him that you'll ask about:\n${loops.map((f) => `- ${f.what}`).join('\n')}\n\n` : '') +
           `What you remember about ${name} (${rows.length}, oldest first):\n${lines}`,
       },
