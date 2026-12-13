@@ -11,6 +11,7 @@ import { quickJson, oneReply } from './llm.js';
 import { listMemories, listContacts } from './memory.js';
 import { openFor } from './followups.js';
 import { reactions } from './reactions.js';
+import { splitQuestions, addQuestions, allQuestions } from './questions.js';
 import { activity } from './events.js';
 
 const FILE = path.join(DATA_DIR, 'portrait.json');
@@ -60,6 +61,7 @@ export async function rewritePortrait(reason = 'weekly') {
     if (rows.length < MIN_MEMORIES) throw new Error(`She only remembers ${rows.length} things about ${name} so far; the portrait needs at least ${MIN_MEMORIES}`);
     const old = portrait(userId);
     const loops = openFor(userId);
+    const asked = allQuestions().items.filter((x) => !x.dropped).slice(-15).map((x) => x.q);
     let react = null;
     try { react = reactions(); } catch {}
     const lines = rows.map((r) => `- ${r.content}${r.feeling ? ` (seemed ${r.feeling})` : ''}${r.kind === 'moment' ? ' [moment]' : ''} [${day(r.created_at)}]`).join('\n');
@@ -74,12 +76,14 @@ export async function rewritePortrait(reason = 'weekly') {
           `Rules: only what the memories show, no guessing or filling in. Newer memories win over older ones when they disagree (dates are in brackets). ` +
           `"Lately" is the last few weeks only. Leave out passing states (tired tonight, hungry, the weather), schedules and shift times, dates of single upcoming events (those are tracked separately), exact money amounts, account names and anything about ${config.botName} herself. ` +
           `"How to be with him" is what works with him: the tone, the kind of help, when to joke and when to just listen, from how he reacted. ` +
-          `If an earlier portrait is given, keep what's still true, update the rest, and cut anything in it that breaks these rules or the word limit; don't just repeat it.`,
+          `If an earlier portrait is given, keep what's still true, update the rest, and cut anything in it that breaks these rules or the word limit; don't just repeat it.\n` +
+          `After the page, add one last heading, Questions, with 3 to 5 questions you'd genuinely love to ask him, one per line, each ending with a question mark: real gaps in what you know (why he started something, someone he mentions you know little about, his past, what he hopes for), not things the memories already answer, not small talk, nothing about money or health. Not questions you've already asked (listed below).`,
       },
       {
         role: 'user',
         content:
           `Today is ${day(Date.now())}.\n\n` +
+          (asked.length ? `Questions you've already asked him or have lined up (don't repeat them):\n${asked.map((q) => `- ${q}`).join('\n')}\n\n` : '') +
           (old ? `Your earlier portrait (${day(old.at)}):\n"""\n${old.text}\n"""\n\n` : '') +
           (react?.enough && react.highlights.length ? `Replies of yours he laughed at or loved lately (for what lights him up and how to be with him):\n${react.highlights.map((h) => `- (${h.how}) ${h.reply}`).join('\n')}\n\n` : '') +
           (react?.enough && react.lessons.length ? `What you've learned from how he reacts: ${react.lessons.map((l) => l.text).join('; ')}.\n\n` : '') +
@@ -87,7 +91,9 @@ export async function rewritePortrait(reason = 'weekly') {
           `What you remember about ${name} (${rows.length}, oldest first):\n${lines}`,
       },
     ];
-    const text = (await writePage(messages)).replace(/^```\w*\s*|\s*```$/g, '').trim();
+    const raw = (await writePage(messages)).replace(/^```\w*\s*|\s*```$/g, '').trim();
+    const { page: text, questions } = splitQuestions(raw); // the closing Questions go to questions.js, not the page
+    try { addQuestions(questions); } catch {}
     if (text.length < 80) throw new Error('The portrait came back empty');
     const history = [...(old?.history || []), ...(old ? [{ text: old.text, at: old.at }] : [])].slice(-4);
     const p = { userId, name, text: clip(tighten(text)), at: Date.now(), memories: rows.length, reason, history };

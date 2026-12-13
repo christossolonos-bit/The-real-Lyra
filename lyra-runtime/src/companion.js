@@ -25,6 +25,8 @@ import * as followups from './followups.js';
 import * as portrait from './portrait.js';
 import { rhythmLine } from './rhythms.js';
 import { reactionLine } from './reactions.js';
+import { rightNow } from './rhythms.js';
+import * as questions from './questions.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
 import { selectPersona } from './selective.js';
 
@@ -427,6 +429,15 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   if (!cue && !perms.owner) userContent += `\n\n(This message is from ${speaker.name}, not Chris. Answer ${speaker.name} directly, speaking to them as "you"; don't talk about them to Chris.)`;
   // next to their message, where she can't miss it (in the system prompt she skipped it)
   if (followup) userContent += `\n\n(${followups.followupLine(followup)})`;
+  // one thing she's curious about with him (questions.js), at most once a day and only at a relaxed moment
+  let question = null;
+  if (!cue && !thought && perms.owner && character.main) {
+    try {
+      const { atWork } = await import('./daily.js');
+      question = questions.questionFor(text, { busy: Boolean(atWork()), short: Boolean(rightNow(undefined, { text, voice })?.short), followup: Boolean(followup) });
+      if (question) userContent += `\n\n(${questions.questionLine(question)})`;
+    } catch (err) { activity('error', { where: 'questions', message: err.message }); }
+  }
   // Don't loop: she's shown what she just said and told to answer what was said now instead.
   // (the last 8: in voice a repeat can't be caught once spoken, 2026-11-25: "Just watching Patch sleep…" 3 times in
   // 13 minutes, and one "I'm not just a tool…" speech 3 times in a call)
@@ -715,6 +726,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   }
 
   if (followup && reply) followups.afterReply(followup, reply);
+  if (question && reply) questions.afterReply(question, reply);
   // She's said it, so those are done.
   if (reply) for (const o of due) completeObligation(o.id, voice ? 'said in voice' : 'said in chat', speaker.id);
   if (due.length && reply) activity('obligation', { done: due.map((o) => `#${o.id} ${o.task}`), to: speaker.name, userId: speaker.id });

@@ -17,6 +17,7 @@ import { godsEyeStatus, startGodsEye, stopGodsEye } from '../godseye.js';
 import { portrait, rewritePortrait } from '../portrait.js';
 import { rhythms } from '../rhythms.js';
 import { reactions } from '../reactions.js';
+import { allQuestions, dropQuestion } from '../questions.js';
 import { sttEngine, transcribeSpeech } from '../voice/stt.js';
 import * as pcMic from '../voice/pcMic.js';
 import { synthesize } from '../voice/fishAudio.js';
@@ -333,9 +334,10 @@ function buildRoutes(bot) {
     // Her portrait of Chris (portrait.js): shown on his Memory page, rewritten weekly or on the button
     r('GET', '/api/portrait/(?<userId>\\w+)', ({ params }) => {
       const owner = config.ownerIds.includes(params.userId);
-      return { owner, portrait: portrait(params.userId), rhythms: owner ? rhythms() : null, reactions: owner ? reactions() : null };
+      return { owner, portrait: portrait(params.userId), rhythms: owner ? rhythms() : null, reactions: owner ? reactions() : null, questions: owner ? allQuestions().items.filter((q) => !q.dropped).slice(-12) : null };
     }),
     r('POST', '/api/portrait/rewrite', () => rewritePortrait('asked on the dashboard')),
+    r('DELETE', '/api/questions/(?<id>\\d+)', ({ params }) => dropQuestion(params.id)),
     r('GET', '/api/memories/(?<userId>\\w+)', ({ params }) => memory.listMemories(params.userId)),
     r('POST', '/api/memories/(?<userId>\\w+)', async ({ params, body }) => {
       if (!body.content?.trim()) throw Object.assign(new Error('content is required'), { status: 400 });

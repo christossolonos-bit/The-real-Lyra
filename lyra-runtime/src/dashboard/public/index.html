@@ -963,7 +963,17 @@ function renderPortrait(res) {
       <div style="white-space:pre-wrap;line-height:1.5">${esc(p.text)}</div>`
     : '<div class="hint" style="margin-top:6px">Not written yet. She writes it once she remembers a few things about you, then every week.</div>'}
     ${rhythmsBlock(res.rhythms)}
-    ${reactionsBlock(res.reactions)}`;
+    ${reactionsBlock(res.reactions)}
+    ${questionsBlock(res.questions)}`;
+}
+// Things she'd like to ask you (questions.js): noted with each portrait, asked one a day at most
+function questionsBlock(list) {
+  if (!list) return '';
+  const open = list.filter((q) => !q.asked), done = list.filter((q) => q.asked);
+  return `<h3 style="margin:16px 0 4px">❓ Things she'd like to ask you</h3>
+    <div class="hint" style="margin-bottom:6px">She notes these when she writes her portrait and asks one a day at most, only when you're relaxed. ✕ means don't ask.</div>
+    ${open.map((q) => `<div class="mem"><div class="text">${esc(q.q)}</div><button title="Don't ask this" data-qdrop="${q.id}">✕</button></div>`).join('') || '<div class="hint">None lined up. She notes new ones with her next portrait.</div>'}
+    ${done.length ? `<details style="margin-top:6px"><summary>Already asked (${done.length})</summary>${done.map((q) => `<div class="hint" style="margin-top:4px">${esc(q.q)} · ${ago(q.asked)}</div>`).join('')}</details>` : ''}`;
 }
 // What lands with you (reactions.js): her replies scored by how you answered them, no model
 function reactionsBlock(r) {
@@ -997,6 +1007,11 @@ function rhythmsBlock(r) {
     <div>${lines.join('<br>')}</div>`;
 }
 $('#portraitCard').addEventListener('click', async (e) => {
+  if (e.target.dataset.qdrop) {
+    e.target.disabled = true;
+    try { await api(`/api/questions/${e.target.dataset.qdrop}`, { method: 'DELETE' }); toast("She won't ask that"); } catch (err) { toast(err.message); }
+    return loadMemList();
+  }
   if (e.target.id !== 'portraitRewrite') return;
   e.target.disabled = true; e.target.textContent = 'Writing… (up to a minute)';
   try { await api('/api/portrait/rewrite', { method: 'POST' }); toast('Portrait rewritten'); }
