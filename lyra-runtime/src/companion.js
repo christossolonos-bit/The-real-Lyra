@@ -23,6 +23,7 @@ import { core } from './core/index.js';
 import { timeLine, momentLabel } from './time.js';
 import * as followups from './followups.js';
 import * as portrait from './portrait.js';
+import { rhythmLine } from './rhythms.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
 import { selectPersona } from './selective.js';
 
@@ -410,6 +411,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
     const line = portrait.portraitLine();
     if (line) systemExtra = [systemExtra, line].filter(Boolean).join('\n\n');
     portrait.refreshIfDue();
+    // and his rhythms (rhythms.js): when and how he usually talks to her, and whether right now fits
+    try { const r = rhythmLine({ text, voice }); if (r) systemExtra = [systemExtra, r].filter(Boolean).join('\n\n'); } catch (err) { activity('error', { where: 'rhythms', message: err.message }); }
   }
 
   if (!cue) activity('heard', { conversation, voice, speaker: speaker.name, userId: speaker.id, text });

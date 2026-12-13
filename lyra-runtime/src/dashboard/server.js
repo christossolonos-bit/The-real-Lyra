@@ -15,6 +15,7 @@ import { sessions, leaveChannel, joinChannel } from '../voice/session.js';
 import { siteRooms, joinSiteCall, leaveSiteCall } from '../site.js';
 import { godsEyeStatus, startGodsEye, stopGodsEye } from '../godseye.js';
 import { portrait, rewritePortrait } from '../portrait.js';
+import { rhythms } from '../rhythms.js';
 import { sttEngine, transcribeSpeech } from '../voice/stt.js';
 import * as pcMic from '../voice/pcMic.js';
 import { synthesize } from '../voice/fishAudio.js';
@@ -329,7 +330,10 @@ function buildRoutes(bot) {
 
     r('GET', '/api/memories/users', () => memory.memoryUsers()),
     // Her portrait of Chris (portrait.js): shown on his Memory page, rewritten weekly or on the button
-    r('GET', '/api/portrait/(?<userId>\\w+)', ({ params }) => ({ owner: config.ownerIds.includes(params.userId), portrait: portrait(params.userId) })),
+    r('GET', '/api/portrait/(?<userId>\\w+)', ({ params }) => {
+      const owner = config.ownerIds.includes(params.userId);
+      return { owner, portrait: portrait(params.userId), rhythms: owner ? rhythms() : null };
+    }),
     r('POST', '/api/portrait/rewrite', () => rewritePortrait('asked on the dashboard')),
     r('GET', '/api/memories/(?<userId>\\w+)', ({ params }) => memory.listMemories(params.userId)),
     r('POST', '/api/memories/(?<userId>\\w+)', async ({ params, body }) => {

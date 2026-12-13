@@ -476,3 +476,10 @@ function cosine(a, b) {
   }
   return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1);
 }
+
+// Someone's own messages since a time, oldest first: when, where and what (rhythms.js counts these, no model)
+export function messagesBy(userIds, since = 0) {
+  const ids = [].concat(userIds).filter(Boolean);
+  if (!ids.length) return [];
+  return db.prepare(`SELECT conversation, content, created_at FROM messages WHERE role = 'user' AND created_at >= ? AND user_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`).all(since, ...ids);
+}

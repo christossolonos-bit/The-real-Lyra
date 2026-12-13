@@ -961,7 +961,27 @@ function renderPortrait(res) {
       <button type="button" class="btn ghost" id="portraitRewrite">${p ? 'Rewrite now' : 'Write it now'}</button></div>
     ${p ? `<div class="hint" style="margin:6px 0 10px">Written ${ago(p.at)} from ${p.memories} memories (${esc(p.reason)}). She rewrites it every week and keeps it in mind whenever you talk.</div>
       <div style="white-space:pre-wrap;line-height:1.5">${esc(p.text)}</div>`
-    : '<div class="hint" style="margin-top:6px">Not written yet. She writes it once she remembers a few things about you, then every week.</div>'}`;
+    : '<div class="hint" style="margin-top:6px">Not written yet. She writes it once she remembers a few things about you, then every week.</div>'}
+    ${rhythmsBlock(res.rhythms)}`;
+}
+// Your rhythms (rhythms.js): counted from your own messages, no model
+function rhythmsBlock(r) {
+  if (!r) return '';
+  if (!r.enough) return `<h3 style="margin:16px 0 4px">🕰 Your rhythms</h3><div class="hint">Still learning: ${r.messages} messages so far.</div>`;
+  const hr = (h) => (h === 0 ? 'midnight' : h === 12 ? 'noon' : `${h % 12} ${h < 12 ? 'am' : 'pm'}`);
+  const max = Math.max(...r.hist, 1);
+  const bars = r.hist.map((n, h) => `<div title="${hr(h)}: ${n} messages" style="flex:1;background:var(--accent,#7c6cff);opacity:${0.25 + 0.75 * n / max};height:${Math.max(2, 40 * n / max)}px;border-radius:2px"></div>`).join('');
+  const lines = [
+    r.hours && `Usually around <b>${hr(r.hours.from)} to ${hr(r.hours.to)}</b>`,
+    r.quiet.length && `Quiet days: ${r.quiet.join(', ')}`,
+    `${r.voiceShare}% by voice · about ${r.words.voice || r.words.text} words a time`,
+    (r.afterShift.voice || r.afterShift.text) && `After a shift: about ${r.afterShift.voice || r.afterShift.text} words a time`,
+  ].filter(Boolean);
+  return `<h3 style="margin:16px 0 4px">🕰 Your rhythms</h3>
+    <div class="hint" style="margin-bottom:8px">From ${r.messages} of your messages over ${r.weeks} weeks (${r.daysTalked} days). Counted, not guessed; she uses it to read the room.</div>
+    <div style="display:flex;align-items:flex-end;gap:2px;height:42px">${bars}</div>
+    <div class="hint" style="display:flex;justify-content:space-between;margin:2px 0 8px"><span>midnight</span><span>6 am</span><span>noon</span><span>6 pm</span><span>11 pm</span></div>
+    <div>${lines.join('<br>')}</div>`;
 }
 $('#portraitCard').addEventListener('click', async (e) => {
   if (e.target.id !== 'portraitRewrite') return;
