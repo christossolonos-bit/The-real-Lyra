@@ -110,6 +110,14 @@ activity('sleep', { message: 'Sleep cycles armed' });
   });
 }
 
+// One name per person in their memories (memory.js unifyNames): old display names swapped for the current one
+setTimeout(async () => {
+  try {
+    const n = await (await import('./memory.js')).unifyNames();
+    if (n) activity('memory', { message: `Renamed ${n} memories to each person's current name (backup in data/backups)` });
+  } catch (err) { activity('error', { where: 'unify names', message: err.message }); }
+}, 20_000).unref();
+
 // Her portrait of Chris (portrait.js): rewritten once a week; checked a few minutes after start, then when he talks
 setTimeout(async () => { try { (await import('./portrait.js')).refreshIfDue(); } catch {} }, 3 * 60_000).unref();
 

@@ -377,6 +377,19 @@ async function townFromWords(text) {
   return found.find((t) => t.country === 'Cyprus') || found[0] || null; // a Cyprus town first
 }
 
+// Is this message him telling her about his day? Her last reply in this conversation asked about it, or his words are about it.
+const ASKED_DAY = /\b(your|the) day\b|how (was|did) (work|today|it go|things go|the shift|your shift)|how('s| is| was) (work|the shift|your shift)/i;
+const DAY_WORDS = /\b(today|my day|tonight|this (morning|afternoon|evening)|at work|the shift|my shift|work was|after work|long day|good day|bad day|rough day)\b/i;
+async function dayTalk(ctx) {
+  const said = String(ctx.userText || '');
+  if (DAY_WORDS.test(said) && said.split(/\s+/).length >= 5) return true;
+  try {
+    const { recentMessages } = await import('./memory.js');
+    const mine = recentMessages(ctx.conversation, 12).filter((m) => m.role === 'assistant').at(-1);
+    return Boolean(mine && /\?/.test(mine.content) && ASKED_DAY.test(mine.content));
+  } catch { return false; }
+}
+
 async function dayTool(a, ctx) {
   const d = load();
   // no town yet and his message names one: saved, whatever she called the tool for (2026-11-23: "I'm in <his town>"
@@ -413,6 +426,9 @@ async function dayTool(a, ctx) {
   if (a.action === 'wrapup') {
     const summary = String(a.summary || '').trim().slice(0, 600);
     if (!summary) return 'Error: summary = his day in 1–3 sentences.';
+    // only when he's telling her about his day (2026-12-13: he mentioned showing the app to a coworker, and she saved a
+    // whole week as tonight's wrap-up): she asked about his day in her last reply here, or his message is about it
+    if (ctx?.userText !== undefined && !(await dayTalk(ctx))) return "Error: don't save a wrap-up now. He hasn't told you how his day went in this message, and your last reply didn't ask. Just answer what he said.";
     const night = nightOf();
     const entry = { date: night, summary, feeling: String(a.feeling || '').slice(0, 60), at: Date.now() };
     d.journal = [...d.journal.filter((j) => j.date !== night), entry].slice(-120);

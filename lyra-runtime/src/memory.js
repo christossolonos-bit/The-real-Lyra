@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { mkdirSync } from 'node:fs';
 import { DATA_DIR, config } from './config.js';
 import { embed } from './llm.js';
 
@@ -279,6 +280,11 @@ const MOMENTARY = new RegExp(
 export const isMomentary = (text) => MOMENTARY.test(String(text || ''));
 const MOMENT_KEEP = 12 * 3600e3; // from today: still useful ("he just got home from a long shift")
 
+// Memories that only log a chat ("Chris asked Lyra if she is a bot", "Chris shared a warm goodnight") rather than say
+// something about the person. They matched almost any message and crowded out real facts (2026-12-13: a turn about
+// his work got three goodnights), so they count a little less and at most two come back at once.
+const CHAT_LOG = /^\S+ (asked|said|told|shared|mentioned|called|responded|replied|thanked|greeted|wished)\b/i;
+
 export async function recall(userId, query) {
   const rows = q.userMemories.all(userId).filter((r) => !isMomentary(r.content) || Date.now() - (r.created_at || 0) < MOMENT_KEEP);
   if (!rows.length) return [];
@@ -290,8 +296,10 @@ export async function recall(userId, query) {
   }
   return rows
     .map((r) => ({ id: r.id, content: r.content, feeling: r.feeling || null, moment: r.moment || null, kind: r.kind || 'fact', at: r.created_at || null, score: cosine(qv, JSON.parse(r.embedding)) }))
+    .map((r) => (CHAT_LOG.test(r.content) ? { ...r, score: r.score * 0.9 } : r))
     .filter((r) => r.score >= config.memory.minScore)
     .sort((a, b) => b.score - a.score)
+    .filter((r, i, all) => !CHAT_LOG.test(r.content) || all.slice(0, i).filter((x) => CHAT_LOG.test(x.content)).length < 2)
     .slice(0, config.memory.topK);
 }
 
@@ -491,4 +499,40 @@ export function conversationsOf(userIds, since = 0) {
   if (!ids.length) return [];
   const marks = ids.map(() => '?').join(',');
   return db.prepare(`SELECT conversation, role, user_id, name, content, created_at FROM messages WHERE created_at >= ? AND conversation IN (SELECT DISTINCT conversation FROM messages WHERE user_id IN (${marks}) AND created_at >= ?) ORDER BY conversation, id`).all(since, ...ids, since);
+}
+
+// One name per person in their memories (2026-12-13). Facts are written with the name someone had when they said
+// them, so a person who changed their display name has memories under two names, and next to a cast character with
+// a similar name she mixed them up. At startup, each person's older names (the ones their own messages were sent
+// under) are swapped for their current one in their memories, and the changed memories get new fingerprints so
+// recall still finds them. Her memory is copied to data/backups first. Nothing to do once they all match.
+export async function unifyNames() {
+  const changes = [];
+  for (const c of db.prepare('SELECT user_id, name FROM contacts').all()) {
+    if (!c.name || c.name.length < 2) continue;
+    const old = db.prepare("SELECT DISTINCT name FROM messages WHERE user_id = ? AND role = 'user' AND name IS NOT NULL").all(c.user_id)
+      .map((r) => r.name).filter((n) => n && n !== c.name && n.length >= 3 && !/\(bot\)/i.test(n));
+    if (!old.length) continue;
+    const re = new RegExp(`\\b(${old.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'g');
+    for (const m of db.prepare('SELECT id, content FROM memories WHERE user_id = ?').all(c.user_id)) {
+      const next = m.content.replace(re, c.name);
+      if (next !== m.content) changes.push({ id: m.id, content: next });
+    }
+  }
+  if (!changes.length) return 0;
+  mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
+  db.exec(`VACUUM INTO '${path.join(DATA_DIR, 'backups', `companion-before-names-${Date.now()}.db`).replace(/'/g, "''")}'`);
+  let vectors = [];
+  try { vectors = await embed(changes.map((c) => c.content), { inputType: 'passage' }); } catch { vectors = []; }
+  const upd = db.prepare('UPDATE memories SET content = ?, embedding = COALESCE(?, embedding) WHERE id = ?');
+  changes.forEach((c, i) => upd.run(c.content, vectors[i] ? JSON.stringify(vectors[i]) : null, c.id));
+  return changes.length;
+}
+
+// How long she's been talking with people (her first message), for "you've existed for N weeks": without it she said
+// things like "he told me months ago" when she was four weeks old (2026-12-13)
+let firstAt = 0;
+export function firstMessageAt() {
+  if (!firstAt) firstAt = db.prepare('SELECT MIN(created_at) AS t FROM messages').get()?.t || Date.now();
+  return firstAt;
 }

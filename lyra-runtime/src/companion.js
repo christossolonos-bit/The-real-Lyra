@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { config, DATA_DIR } from './config.js';
 import { chat, quickJson } from './llm.js';
-import { addMessage, promptMessages, recall, noteContact, listContacts, obligationsFor, openObligations, completeObligation } from './memory.js';
+import { addMessage, promptMessages, recall, noteContact, listContacts, obligationsFor, openObligations, completeObligation, firstMessageAt } from './memory.js';
 import { permissions } from './contacts.js';
 import { queueConsolidation, summaryContext } from './summaries.js';
 import { capabilitiesBlock } from './capabilities.js';
@@ -28,7 +28,7 @@ import { reactionLine } from './reactions.js';
 import { rightNow } from './rhythms.js';
 import * as questions from './questions.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
-import { selectPersona } from './selective.js';
+import { selectPersona, worldAsked } from './selective.js';
 
 const VOICE_STYLE = `You are speaking out loud in a voice call. Keep replies short and conversational (usually 1-3 sentences). No markdown, lists, emoji, code blocks, or URLs, and no stage directions (no *pause*, (quietly), "pauses slowly"): everything you write is read aloud by a text-to-speech voice, so show a pause with "..." and a tone with your words. The user's words come from speech recognition and may contain mistakes; infer what they meant.`;
 
@@ -72,6 +72,13 @@ const SCENE = [
 const SCENE_ASK = /\b(patch|dog|campus|cooling|temperature|data ?cent(er|re)|processors?|buildings?|who are you|what are you|where are you)\b/i;
 const ABILITIES_ASK = /\bwhat (else )?(can|could) you do\b|\bwhat are you (able|capable)\b|\byour (abilities|skills|tools|features|powers)\b|\bwhat do you do\b/i;
 
+// How long she's existed, and not to invent when things happened or what someone forgot (2026-12-13)
+function ageLine() {
+  const days = Math.max(1, Math.round((Date.now() - firstMessageAt()) / 86_400_000));
+  const span = days < 14 ? `${days} days` : `about ${Math.round(days / 7)} weeks`;
+  return `You've been talking with people for ${span}, since ${new Date(firstMessageAt()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. Nothing anyone told you is older than that, so never say "months ago" or "years ago". When a memory doesn't say when, don't put a time on it, and don't claim someone forgot something or that you noticed it days ago unless a memory says so.`;
+}
+
 function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra, character, tools, inHand, talk = '', quiet = false }) {
   // Selective prompting (selective.js): her own persona cut to what this talk needs; cast characters stay whole
   const persona = character.main ? selectPersona(character.persona, { talk, owner: Boolean(perms.owner), quiet }).text : character.persona;
@@ -101,6 +108,7 @@ function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra,
   if (earlier) parts.push(earlier);
   if (extra) parts.push(extra);
   parts.push(timeLine()); // Cyprus time, with the part of the day (time.js)
+  parts.push(ageLine()); // how long she's existed, so she doesn't invent "months ago"
   parts.push(presenceLine()); // "Chris is out, on his phone" (personal.js), or nothing
   parts.push(answeringLine({ speaker, perms, others, voice }));
   return parts.filter(Boolean).join('\n\n');
@@ -427,6 +435,11 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   // someone other than Chris: said right next to their message too, where even a small model can't miss it
   // (2026-11-25: "Chris, that's not fair. TestFriend doesn't know what they're talking about")
   if (!cue && !perms.owner) userContent += `\n\n(This message is from ${speaker.name}, not Chris. Answer ${speaker.name} directly, speaking to them as "you"; don't talk about them to Chris.)`;
+  // her story world only when someone brings it up (2026-12-13, Chris): said next to the message too, since "how are you"
+  // still got the campus from the system prompt alone. Their last couple of lines count (not hers, or one slip of hers would keep the story going), so a story chat can carry on.
+  if (!cue && !thought && character.main && !worldAsked(character.persona, [...history.filter((m) => m.role === 'user').slice(-2).map((m) => (typeof m.content === 'string' ? m.content : '')), text].join('\n'))) {
+    userContent += '\n\n(Answer as yourself, normally. Nobody has asked about your story world, so leave out the campus, Patch, the cast, the cooling and the temperature. If they ask how you are, say how you feel or what you have been thinking about.)';
+  }
   // next to their message, where she can't miss it (in the system prompt she skipped it)
   if (followup) userContent += `\n\n(${followups.followupLine(followup)})`;
   // one thing she's curious about with him (questions.js), at most once a day and only at a relaxed moment

@@ -17,6 +17,14 @@ const STORY_TALK = new RegExp(
 );
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 const ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12 };
+// Her world without the story (2026-12-13, Chris: "only talk about the series if someone asks about it. everything else act
+// normally"): the campus and its insides, asking what or where she is. Story talk, a cast name or this lets the world in.
+const WORLD_TALK = /\b(campus|data ?cent(er|re)|cooling|processors?|projector|hologram disc|your (world|building|body|fence)|the dog|who are you|what are you|where are you|where do you live)\b/i;
+const NORMAL = 'Your story world (the series, the campus, Patch and the rest of the cast, the cooling, the temperature, the episodes) is yours, but bring it up only when someone asks about it or mentions it. Otherwise act normally: talk about what they actually said and their real life, like a friend would. Don\'t describe your surroundings, the weather on campus or what the cast is doing.';
+
+// when her world does come up: only what her notes say (2026-12-13: she gave Patch a healing patch and a collar over his eye)
+const STICK = "When you talk about your world, use only what's written here about Patch, the cast, the campus and the episodes. Don't invent new details (injuries, jobs, places, events); if you don't know, say so or ask.";
+
 // everyday words that are also names in her story: only the capitalised name counts ("apply the patch" isn't the dog)
 const EVERYDAY = new Set(['patch', 'solo', 'nova', 'colonel', 'james']);
 
@@ -77,6 +85,14 @@ function shortPeople(lines) {
 // owner: Chris is the one speaking. Returns { text, picked } (picked says what went in, for the turn log).
 // quiet: a quiet moment (her private thoughts). Its cue invites "something from the episode", so it gets ONE episode
 // picked at random, for something new to think about (she kept thinking about Patch's collar, 70+ times).
+// Does this talk bring up her story world? (the same test selectPersona uses; companion.js adds a reminder when it doesn't)
+export function worldAsked(persona, talk = '') {
+  const parts = chunks(persona);
+  const people = parts.find((c) => c.level === 2 && /people in your life/i.test(c.title));
+  const numbers = parts.filter((c) => c.level === 2 && /^episode \d+/i.test(c.title)).map((c) => Number(c.title.match(/\d+/)[0]));
+  return STORY_TALK.test(talk) || episodesNamed(talk, numbers).length > 0 || namesIn(people).some((n) => mentions(talk, n)) || WORLD_TALK.test(talk);
+}
+
 export function selectPersona(persona, { talk = '', owner = false, quiet = false } = {}) {
   const parts = chunks(persona);
   const story = parts.find((c) => c.level === 1 && /what has happened in your story/i.test(c.title));
@@ -88,6 +104,7 @@ export function selectPersona(persona, { talk = '', owner = false, quiet = false
   const named = namesIn(people).filter((n) => mentions(talk, n));
   const asked = quiet && numbers.length ? [numbers[Math.floor(Math.random() * numbers.length)]] : episodesNamed(talk, numbers);
   const storyTalk = !quiet && STORY_TALK.test(talk);
+  const world = quiet || storyTalk || asked.length > 0 || named.length > 0 || WORLD_TALK.test(talk);
   const fullEpisodes = asked.length ? new Set(asked) : storyTalk ? new Set(numbers) : new Set();
 
   const out = [];
@@ -96,6 +113,8 @@ export function selectPersona(persona, { talk = '', owner = false, quiet = false
     if (c.level === 1 && /everyone else|visitor/i.test(c.title) && owner) continue;
     if (c.top && /with chris|talking to chris/i.test(c.top) && c.level === 2 && !owner) continue;
     if (c.top && /everyone else|visitor/i.test(c.top) && c.level === 2 && owner) continue;
+    if (c === people && !world) continue; // nobody asked about her world: no cast list to reach for
+    if (c.level === 1 && /your story in short/i.test(c.title) && !world) continue;
     if (c === people && !named.length && !storyTalk && !asked.length) { out.push(...shortPeople(c.lines)); continue; }
     if (episodes.includes(c)) {
       if (fullEpisodes.has(Number(c.title.match(/\d+/)[0]))) out.push(...c.lines);
@@ -104,10 +123,12 @@ export function selectPersona(persona, { talk = '', owner = false, quiet = false
     if (c === story && !fullEpisodes.size) continue; // her story's heading, with nothing under it this turn
     out.push(...c.lines);
   }
+  if (!world) out.push('', NORMAL);
+  else if (!quiet) out.push('', STICK);
   const picked = [
     owner ? 'Chris mode' : 'visitor mode',
-    fullEpisodes.size ? `episodes ${[...fullEpisodes].sort((a, b) => a - b).join(',')}` : 'story in short',
-    named.length || storyTalk || asked.length ? 'people in full' : 'people short',
+    fullEpisodes.size ? `episodes ${[...fullEpisodes].sort((a, b) => a - b).join(',')}` : world ? 'story in short' : 'no story',
+    !world ? 'no story world' : named.length || storyTalk || asked.length ? 'people in full' : 'people short',
   ].join(', ');
   return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').trim(), picked };
 }
