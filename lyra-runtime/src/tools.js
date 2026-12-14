@@ -38,6 +38,8 @@ import { BIRTHDAY_TOOLS } from './birthdays.js';
 import { YOUTUBE_TOOLS } from './yt-channel.js';
 import { TRUSTED_TOOLS } from './trusted.js';
 import { CORE_LAB_TOOLS } from './core-lab.js';
+import { WORKLOG_TOOLS, logToolCall } from './worklog.js';
+import { ROUTINE_TOOLS } from './routines.js';
 import { GODSEYE_TOOLS } from './godseye.js';
 import { DOCUMENT_TOOLS } from './attachments.js';
 import { screenAvailable } from './screen.js';
@@ -879,7 +881,7 @@ export const TOOLS = {
 };
 
 // Chris's personal skills: reminders, to-dos, ideas, wellbeing check-ins (personal.js)
-Object.assign(TOOLS, PERSONAL_TOOLS, DOCUMENT_TOOLS, FINANCE_TOOLS, DAILY_TOOLS, SHOPPING_TOOLS, DIARY_TOOLS, BIRTHDAY_TOOLS, YOUTUBE_TOOLS, TRUSTED_TOOLS, CORE_LAB_TOOLS, GODSEYE_TOOLS);
+Object.assign(TOOLS, PERSONAL_TOOLS, DOCUMENT_TOOLS, FINANCE_TOOLS, DAILY_TOOLS, SHOPPING_TOOLS, DIARY_TOOLS, BIRTHDAY_TOOLS, YOUTUBE_TOOLS, TRUSTED_TOOLS, CORE_LAB_TOOLS, GODSEYE_TOOLS, WORKLOG_TOOLS, ROUTINE_TOOLS);
 
 export function enabledTools(ctx = {}) {
   return Object.values(TOOLS)
@@ -940,6 +942,14 @@ ${seen}
     'Talk only about what this description says is there: do not invent dialogue, timings, colours, frames or anything else it does not mention (ask him if you need to know). Do not read this description out.';
 }
 
+// What a routine (routines.js) may not do on its own: public, sent to others, or hard to undo. Tool -> actions.
+const ROUTINE_BLOCKED = {
+  git: /^(add|commit|push)$/, youtube: /^(post|another|skip)$/, files: /^(write|edit|undo|mkdir|move|copy|send)$/,
+  update_persona: /./s, set_contact_tier: /./s, switch_brain: /./s, rebuild_memories: /./s, send_project: /./s,
+  trusted_senders: /./s, checkin_consent: /./s, sleep: /./s, background_task: /./s, core_lab: /./s, routine: /^(add|pause|resume|remove|run_now)$/,
+};
+const routineBlocked = (name, args) => Boolean(ROUTINE_BLOCKED[name]?.test(String(args?.action || 'x')));
+
 export async function runTool(name, args = {}, ctx = {}) {
   const tool = TOOLS[name];
   const started = Date.now();
@@ -962,6 +972,11 @@ export async function runTool(name, args = {}, ctx = {}) {
     const startsMusic =
       (name === 'music' && ['play', 'queue'].includes(String(parsed.action || 'play'))) ||
       name === 'generate_music' || name === 'sing';
+    // A routine runs on its own (routines.js): nothing public or hard to undo without him there
+    if (ctx.routine && routineBlocked(name, parsed)) {
+      log(false, 'not in a routine');
+      return structured(name, "Error: a routine can't do that on its own (it's public or hard to undo). Get it ready and ask Chris in your message instead.", ctx, parsed);
+    }
     if (name === 'look_at_screen' && !SCREEN_ASK.test(String(ctx.userText || ''))) {
       log(false, 'screen not asked for');
       return structured(name, "Error: he didn't ask you to look at his screen in this message. Only look when he asks; you can offer.", ctx, parsed);
@@ -972,6 +987,7 @@ export async function runTool(name, args = {}, ctx = {}) {
     }
     const result = String(await tool.run(parsed, ctx));
     log(!result.startsWith('Error'), result.startsWith('Error') ? result.slice(7, 160) : undefined);
+    if (!result.startsWith('Error')) logToolCall(name, parsed, result, ctx); // her work log (worklog.js)
     return structured(name, result, ctx, parsed);
   } catch (err) {
     log(false, err.message);

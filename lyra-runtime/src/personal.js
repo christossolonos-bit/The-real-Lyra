@@ -40,7 +40,7 @@ export function parseWhen(s, now = Date.now()) {
 // The clock time he named, as [text, hour, minutes, am/pm]: "at 8", "at 8:30pm", and (2026-12-13) any time with am/pm
 // ("for 5pm", "remind me 5 pm": "for 5pm" was saved for 4:24) or "for/by 17:00". Plain numbers after "for" are
 // left alone ("for 5 minutes", "for 2 people").
-function clockSaid(text) {
+export function clockSaid(text) {
   const t = String(text ?? '').toLowerCase();
   return t.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?!\s*(?:min|hour|day|euro|€|%))/)
     || t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])/)

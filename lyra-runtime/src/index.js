@@ -110,6 +110,35 @@ activity('sleep', { message: 'Sleep cycles armed' });
   });
 }
 
+// Routines (routines.js): jobs he set up once, run on their schedule as a turn of their own; the result is DM'd to him
+{
+  const { startRoutines, runText } = await import('./routines.js');
+  const { respond } = await import('./companion.js');
+  startRoutines(async (r) => {
+    const owner = config.ownerIds[0];
+    if (!bot.client || !owner) throw new Error('Discord offline: routine not run');
+    const user = await bot.client.users.fetch(owner);
+    const dm = await user.createDM();
+    const files = [];
+    const reply = await respond({
+      conversation: `routine:${r.id}`,
+      speaker: { id: owner, name: 'Chris', username: user.username },
+      text: runText(r),
+      routine: r.id,
+      discord: {
+        client: bot.client,
+        sendHere: async (file) => files.push(file),
+        postLater: (content, file) => dm.send({ content, files: file ? [file] : [], allowedMentions: { parse: [] } }),
+        notify: (text) => dm.send({ content: String(text).slice(0, 1900), allowedMentions: { parse: [] } }).catch(() => {}),
+      },
+    });
+    const text = String(reply || '').trim();
+    if (!text && !files.length) throw new Error('she wrote nothing for it');
+    await dm.send({ content: `🔁 Routine #${r.id}: ${text || 'done'}`.slice(0, 1990), files, allowedMentions: { parse: [] } });
+    return text;
+  });
+}
+
 // One name per person in their memories (memory.js unifyNames): old display names swapped for the current one
 setTimeout(async () => {
   try {

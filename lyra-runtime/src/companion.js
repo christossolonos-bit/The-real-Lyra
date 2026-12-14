@@ -182,6 +182,8 @@ export async function planTurn(history, speaker, text, tools) {
         `- documents for questions about a file or photo he sent (what it says or shows), even if asked before.\n` +
         `- read_link when he shares a web link (not YouTube) to read, summarise or ask about.\n` +
         `- reminder when he asks to be reminded of something at a time ("remind me at 9", "don't let me forget…tonight"), or gives a time for something he wants to do or buy ("for tonight at 9"); also to list or cancel reminders.\n` +
+        `- routine when he wants something done regularly, on its own, from now on ("every Sunday at 8pm send me a plan", "every morning check…", "each day…", "every 6 hours…"), or to list, pause, stop or remove routines. Only routine then: you set it up now, it does the job later. Not reminder.\n` +
+        `- work_log when he asks what you did, made, sent or checked earlier ("what did you do yesterday?", "which song did you make last week?", "did the routine run?").\n` +
         `- shopping for his shopping list: adding or ticking off items, what's on it, or when he says he's at / going to the supermarket (send it). If he gives a time with it, also reminder.\n` +
         `- diary when he asks you to write something in his diary, or asks what he did / how he felt on a day or this week, or for a recap of his week.\n` +
         `- youtube for your YouTube account on his channel: his answer to a reply or comment you drafted ("post it", "change it to…", "another" for a different idea, "skip"), his channel link to watch, or what's waiting.\n` +
@@ -260,6 +262,14 @@ export async function planTurn(history, speaker, text, tools) {
   if (/\b(money|finance|finances|balance|balances|budget|spent|spending|bills?|subscriptions?|savings|revolut|bank account|how much (do|have) i)\b/.test(low)) ensure('money');
   if (/\b(posture|zombie|stiff arms|animation|rocketbox|stand (up )?normal|fix (your |her )?pose)\b/.test(low)) ensure('avatar_motion');
   if (/\b(avatar|body|arms)\b/.test(low) && /\b(fix|wrong|broken|weird|pose|motion|move)\b/.test(low)) ensure('avatar_motion');
+  // routines (routines.js): a job to do regularly from now on is set up, not done now, so it's the only tool
+  if (/\b(every|each)\s+(single\s+)?(day|morning|evening|night|afternoon|week|weekday|weekend|hour|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+\s*(hours?|hrs?))\b|\b(daily|weekly|hourly)\b|\broutines?\b/.test(low) && /\b(send|check|tell|give|look|make|remind|post|do|run|update|summari[sz]e|plan|brief|bring|let me know|routines?)\b/.test(low) && !/^routine #\d+, which/i.test(String(text || '')) && offered.has('routine')) {
+    plan.tools = ['routine'];
+    plan.search = null;
+    plan.reason ||= 'heuristic';
+  }
+  // her work log (worklog.js): what she actually did
+  if (/\bwhat (did|have) you (do|done|make|made|send|sent|check|checked|post|posted)\b|\bwhich (song|songs|picture|pictures|image|images|video|videos|file|files) did you\b|\bwork ?log\b|\bdid (the|my|that) routine run\b/.test(low)) ensure('work_log');
   // One deliverable per turn, whatever the planner said.
   const first = plan.tools.find((n) => DELIVERABLES.includes(n));
   plan.tools = plan.tools.filter((n) => !DELIVERABLES.includes(n) || n === first);
@@ -315,22 +325,22 @@ function felt(m, name) {
 }
 
 // thought: a private thought (the hologram's quiet moments, 2026-11-25): not spoken, kept marked as a thought
-export async function respond({ conversation, speaker, text, voice = false, onSentence, onSearching, systemExtra, character = mainCharacter(), cue, discord = {}, due, seen = '', thought = false }) {
+export async function respond({ conversation, speaker, text, voice = false, onSentence, onSearching, systemExtra, character = mainCharacter(), cue, discord = {}, due, seen = '', thought = false, routine = 0 }) {
   // Continuity: when this person and this conversation were last active (read before updating).
   const speakerLastSeen = listContacts().find((c) => c.user_id === speaker.id)?.last_seen ?? null;
   const convLastActive = continuity.touch(conversation);
-  if (!cue && character.main && CORRECTED.test(text)) {
+  if (!cue && !routine && character.main && CORRECTED.test(text)) {
     const last = promptMessages(conversation).filter((m) => m.role === 'assistant').at(-1)?.content;
     if (last) continuity.bruise({ kind: 'corrected', key: `${conversation}|${String(last).slice(0, 40)}`, context: `${speaker.name} said "${text.slice(0, 80)}" after you said "${last.slice(0, 100)}"`, lesson: `${speaker.name} corrected you. Read the actual file, log or source before stating causes, and label claims verified, inferred or guess` });
   }
-  if (!cue && speaker.id !== 'dashboard') {
+  if (!cue && !routine && speaker.id !== 'dashboard') {
     noteContact({ userId: speaker.id, name: speaker.name, username: speaker.username, dm: speaker.dm });
   }
   const perms = permissions(speaker.id);
-  if (!cue && perms.owner) noteOwnerTurn(); // he's talking to her: any reminder she just gave counts as heard
+  if (!cue && !routine && perms.owner) noteOwnerTurn(); // he's talking to her: any reminder she just gave counts as heard
   // Introductions are only done out loud, when someone joins voice.
   // Introductions and the check-in question are asked in person, in voice, only.
-  due ??= cue || !character.main ? [] : obligationsFor(speaker.id, [speaker.name, speaker.username]).filter((o) => voice || !['intro', 'consent'].includes(o.kind));
+  due ??= cue || routine || !character.main ? [] : obligationsFor(speaker.id, [speaker.name, speaker.username]).filter((o) => voice || !['intro', 'consent'].includes(o.kind));
   const priorities = perms.owner && character.main ? openObligations().filter((o) => !o.target_id && !o.target_name) : [];
   // Theater is shared across Discord / avatar: when a show is on, she must know she's watching it.
   let theaterBlock = '';
@@ -358,7 +368,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   ].filter(Boolean).join('\n\n');
   // turn and userText let a tool tell this turn apart from an earlier one, and see what the person
   // actually said (git push only goes ahead on the owner's own "yes" in a later message).
-  const toolCtx = { ...discord, perms, conversation, turn: `${conversation}:${Date.now()}`, userText: cue ? '' : text, speaker, character };
+  const toolCtx = { ...discord, perms, conversation, routine: routine || undefined, turn: `${conversation}:${Date.now()}`, userText: cue ? '' : text, speaker, character };
 
   const recallFailed = (err) => {
     activity('error', { where: 'memory recall', message: err.message });
@@ -416,9 +426,9 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   if (thoughts.length) systemExtra = [systemExtra, `Your own private thoughts lately (you thought them; you never said them out loud, and nobody heard them): ${thoughts.map((t) => `"${t.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' / ')}. Mention one only if it fits or someone asks what you were thinking.`].filter(Boolean).join('\n\n');
 
   // A follow-up that's due (followups.js): something they mentioned earlier is over by now, so she checks in once.
-  const followup = !cue && perms.remember ? followups.dueFor(speaker.id) : null;
+  const followup = !cue && !routine && perms.remember ? followups.dueFor(speaker.id) : null;
   // Her portrait of Chris (portrait.js): the whole picture of him, whenever he's the one talking; rewritten weekly.
-  if (!cue && perms.owner && character.main) {
+  if (!cue && !routine && perms.owner && character.main) {
     const line = portrait.portraitLine();
     if (line) systemExtra = [systemExtra, line].filter(Boolean).join('\n\n');
     portrait.refreshIfDue();
@@ -431,7 +441,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   if (!cue) activity('heard', { conversation, voice, speaker: speaker.name, userId: speaker.id, text });
   const started = Date.now();
 
-  let userContent = cue ? `(${cue})` : `[${speaker.name}]: ${text}`;
+  // a routine (routines.js) is a job he set up, running on its own: not him talking
+  let userContent = cue ? `(${cue})` : routine ? `(${text})` : `[${speaker.name}]: ${text}`;
   // someone other than Chris: said right next to their message too, where even a small model can't miss it
   // (2026-11-25: "Chris, that's not fair. TestFriend doesn't know what they're talking about")
   if (!cue && !perms.owner) userContent += `\n\n(This message is from ${speaker.name}, not Chris. Answer ${speaker.name} directly, speaking to them as "you"; don't talk about them to Chris.)`;
@@ -444,7 +455,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   if (followup) userContent += `\n\n(${followups.followupLine(followup)})`;
   // one thing she's curious about with him (questions.js), at most once a day and only at a relaxed moment
   let question = null;
-  if (!cue && !thought && perms.owner && character.main) {
+  if (!cue && !routine && !thought && perms.owner && character.main) {
     try {
       const { atWork } = await import('./daily.js');
       question = questions.questionFor(text, { busy: Boolean(atWork()), short: Boolean(rightNow(undefined, { text, voice })?.short), followup: Boolean(followup) });
@@ -713,7 +724,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
     tools: calls.map((c) => c.name),
   });
 
-  if (!cue) addMessage(conversation, { role: 'user', userId: speaker.id, name: speaker.name, content: text });
+  // a routine's words are saved as the routine's, not his (his rhythms and reactions read only what he said)
+  if (!cue) addMessage(conversation, routine ? { role: 'user', userId: 'routine', name: 'Routine', content: text } : { role: 'user', userId: speaker.id, name: speaker.name, content: text });
   const used = calls.map((c) => `${c.name} ${toolTarget(c.args)}: ${toolFailed(c.result) ? 'failed' : 'ok'}`.replace(/  +/g, ' '));
   // a private thought is kept as one, so later she knows she thought it and didn't say it
   if (reply) addMessage(conversation, { role: 'assistant', name: character.main ? null : character.name, content: thought ? `(thinking to myself, not said aloud) ${reply}` : reply, tools: used.length ? used.join(', ') : null });
@@ -722,7 +734,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   // Nemotron 120B (2026-11-25): one of the free small models (Bolt, Lightning, Gemma, in turn) answers the same
   // prompt Lyra had, in the background, and the Core learns from that. Skipped on tool turns (not about how she
   // talks) and while the free request budget is busy, so her own replies always come first.
-  if (!cue && character.main && reply && speaker.id !== 'dashboard' && !calls.length && config.brain === 'nvidia') {
+  if (!cue && !routine && character.main && reply && speaker.id !== 'dashboard' && !calls.length && config.brain === 'nvidia') {
     (async () => {
       try {
         const { teacherReply, nvidiaCallsLastMinute } = await import('./llm.js');
@@ -745,7 +757,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   if (due.length && reply) activity('obligation', { done: due.map((o) => `#${o.id} ${o.task}`), to: speaker.name, userId: speaker.id });
 
   // Her pressure buckets react to the exchange (novelty, names, friction, being needed, contact).
-  if (!cue && character.main) {
+  if (!cue && !routine && character.main) {
     try {
       pressure.onTurn({ speaker, text, voice, conversation, actions: plan.tools, made: plan.tools.some((n) => DELIVERABLES.includes(n)) });
     } catch (err) {
@@ -756,7 +768,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   queueConsolidation(conversation);
   // Facts can be about anyone in the conversation, so extraction runs whenever someone in it can be
   // remembered; each fact is filed under the person it's about.
-  if (!cue && (perms.remember || people.some((p) => permissions(p.id).remember))) {
+  if (!cue && !routine && (perms.remember || people.some((p) => permissions(p.id).remember))) {
     const context = rows.slice(-10).map((m) => `${m.role === 'assistant' ? m.name ?? config.botName : m.name}: ${m.content}`).join('\n');
     queueMemoryExtraction({ speaker, text, reply, known: memories, character, context, people: [{ id: speaker.id, name: speaker.name }, ...people],
       seen, moment: `${momentLabel()}${voice ? ', by voice' : ', in text'}` });
@@ -875,6 +887,7 @@ const CLAIMS = {
   // "I checked and it still needs about 20 phrases" with no look at the lab (2026-11-25)
   core_lab: /\bi('ve| have| just)? (checked|looked)\b.{0,80}\b(baby|core|phrases?|toddler|stage|lesson)|\b(baby|toddler)\b.{0,60}\b(needs?|has|knows) (about |around )?\d+ (more )?phrases?|\b(needs?|has|knows) (about |around )?\d+ (more )?phrases?\b.{0,40}\b(toddler|child|big kid|grow|stage)/i,
   reminder: /\b(i'?ll remind you|i will remind you|i'?ll (give you a )?(nudge|ping) you|i'?ve (set|added|scheduled) (a |the |your |that )?reminder|reminder('?s| is| has been) set|i'?ll set (it|that|a reminder|the reminder)( up)?( now)? for)\b/i,
+  routine: /\b(i'?ve set (up )?(a |the |your |that )?routine|routine('?s| is| has been) (set|saved|added)|i'?ll (do|check|send|run) (this|that|it) every)\b/i,
   checkin_consent: /\b(saved (it )?(to|on) your card|on your card|got it saved|noted (it )?on your (card|profile))\b/i,
   music: /\b(it'?s playing|now playing|playing (it )?now|started playing|i'?ve stopped|stopped (the )?(song|music|it)|paused (it|the song|the music))\b/i,
   theater: /\b(it'?s (on|playing) in (the |your )?theater|theater('?s| is) (up|open|playing)|put (it|that) on in (the )?theater)\b/i,

@@ -208,6 +208,12 @@
           <div id="siteCallList"></div>
         </div>
         <div class="panel" style="margin-bottom:16px">
+          <h2>Routines</h2>
+          <div class="hint" style="margin:-6px 0 8px">Jobs you gave her once that she does on her own and DMs you. Ask her: "every Sunday at 8pm, send me a plan for my week".</div>
+          <div id="routineBox"><div class="empty">Checking…</div></div>
+          <details style="margin-top:10px"><summary class="faint" style="cursor:pointer">What she did lately (work log)</summary><div id="workBox" style="margin-top:6px;max-height:280px;overflow:auto"></div></details>
+        </div>
+        <div class="panel" style="margin-bottom:16px">
           <h2>God's Eye View</h2>
           <div id="gevBox"><div class="empty">Checking…</div></div>
         </div>
@@ -649,6 +655,31 @@ $('#gevBox').addEventListener('click', async (e) => {
 });
 loadGodsEye();
 setInterval(() => { if (!document.hidden) loadGodsEye(); }, 15000);
+// ---- Routines (routines.js) and her work log (worklog.js) ----
+async function loadRoutines() {
+  const d = await api('/api/routines').catch(() => null);
+  if (!d) return;
+  const when = (ts) => ts ? new Date(ts).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  $('#routineBox').innerHTML = d.routines.map((r) => `<div class="vc ${r.paused ? '' : 'joined'}"><div><div class="name">🔁 #${r.id} ${esc(r.task)}</div>
+    <div class="meta">${esc(r.schedule)}${r.paused ? ' · paused' : ` · next ${when(r.next)}`}${r.lastRun ? ` · last ${when(r.lastRun)}${r.lastOk === false ? ' (failed)' : ''}` : ''}</div></div>
+    <div style="display:flex;gap:6px"><button class="btn ghost" data-rt="run" data-id="${r.id}">Run now</button>
+    <button class="btn ghost" data-rt="${r.paused ? 'resume' : 'pause'}" data-id="${r.id}">${r.paused ? 'Resume' : 'Pause'}</button>
+    <button class="btn danger" data-rt="remove" data-id="${r.id}">✕</button></div></div>`).join('') || '<div class="empty">None yet. Ask her for one in chat.</div>';
+  $('#workBox').innerHTML = d.work.map((e) => `<div class="meta" style="padding:3px 0;border-bottom:1px solid var(--border)">${when(e.at)} · <b>${esc(e.tool)}${e.action ? ' ' + esc(e.action) : ''}</b>${e.what ? ': ' + esc(e.what) : ''}${e.result ? ' → ' + esc(e.result) : ''}</div>`).join('') || '<div class="faint">Nothing logged yet.</div>';
+}
+$('#routineBox').addEventListener('click', async (e) => {
+  const what = e.target.dataset.rt;
+  if (!what) return;
+  if (what === 'remove' && !confirm('Remove this routine?')) return;
+  e.target.disabled = true;
+  try {
+    await api(`/api/routines/${e.target.dataset.id}/${what}`, { method: 'POST' });
+    toast({ run: 'Running it within a minute; the result comes by DM', pause: 'Paused', resume: 'Back on', remove: 'Removed' }[what]);
+  } catch (err) { toast(err.message); }
+  loadRoutines();
+});
+loadRoutines();
+setInterval(() => { if (!document.hidden) loadRoutines(); }, 30000);
 $('#vcList').addEventListener('click', async (e) => {
   const { join, leave } = e.target.dataset;
   if (!join && !leave) return;
