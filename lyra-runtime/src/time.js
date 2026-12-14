@@ -1,5 +1,5 @@
 // Lyra lives in Cyprus time (Chris, 2026-11-20): she knows the day and the time of day or night when you talk,
-// and her night-time work (Lyra Core, sleep) follows the Cyprus night. config.js pins the whole runtime to
+// and her night-time work (sleep, dreams) follows the Cyprus night. config.js pins the whole runtime to
 // Europe/Nicosia (LYRA_TIMEZONE to change it), so every clock in her is Cyprus time even if the PC's isn't.
 export const TIMEZONE = process.env.LYRA_TIMEZONE || 'Europe/Nicosia';
 

@@ -468,7 +468,7 @@ class VoiceSession {
     if (config.voice.postTranscripts) this.post(`🔊 **${pop.name}:** ${pop.text}`);
   }
 
-  // A line in a chosen voice (the Core lab's baby mind, core-lab.js), resolved once it has played or been dropped,
+  // A line in a chosen voice (a cast character), resolved once it has played or been dropped,
   // so two voices can take turns
   speakAs(text, { voiceId } = {}) {
     return new Promise((resolve) => {

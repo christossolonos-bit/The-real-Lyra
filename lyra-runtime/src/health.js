@@ -98,7 +98,7 @@ export async function healthSnapshot() {
     checks,
     models: {
       talking: config.nvidia.model, backup: config.nvidia.fallbackModels, planning: config.nvidia.planModels,
-      eyes: config.nvidia.visionModel, eyesBackup: config.nvidia.visionFallback, teachers: config.nvidia.teacherModels, memory: config.nvidia.embedModel,
+      eyes: config.nvidia.visionModel, eyesBackup: config.nvidia.visionFallback, memory: config.nvidia.embedModel,
     },
     lastHour: { replies: replies.length, byModel, avgMs, fallbacks: fallbacks.length, lastFallback: last((e) => e.type === 'brain')?.message || null, errors: errors.length },
     requestsLastMinute: requests,
@@ -112,7 +112,7 @@ export async function checkModels() {
   const n = config.nvidia;
   const jobs = [
     ['Talking', n.model, 'chat'], ...n.fallbackModels.map((m) => ['Talking backup', m, 'chat']),
-    ...n.planModels.map((m) => ['Planning', m, 'chat']), ...n.teacherModels.map((m) => ['Core teacher', m, 'chat']),
+    ...n.planModels.map((m) => ['Planning', m, 'chat']),
     ['Eyes', n.visionModel, 'vision'], ['Eyes backup', n.visionFallback, 'vision'], ['Memory search', n.embedModel, 'embed'],
   ];
   const seen = new Set();

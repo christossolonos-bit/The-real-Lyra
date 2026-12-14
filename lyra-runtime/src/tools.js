@@ -37,7 +37,6 @@ import { DIARY_TOOLS } from './diary.js';
 import { BIRTHDAY_TOOLS } from './birthdays.js';
 import { YOUTUBE_TOOLS } from './yt-channel.js';
 import { TRUSTED_TOOLS } from './trusted.js';
-import { CORE_LAB_TOOLS } from './core-lab.js';
 import { WORKLOG_TOOLS, logToolCall } from './worklog.js';
 import { ROUTINE_TOOLS } from './routines.js';
 import { GODSEYE_TOOLS } from './godseye.js';
@@ -881,7 +880,7 @@ export const TOOLS = {
 };
 
 // Chris's personal skills: reminders, to-dos, ideas, wellbeing check-ins (personal.js)
-Object.assign(TOOLS, PERSONAL_TOOLS, DOCUMENT_TOOLS, FINANCE_TOOLS, DAILY_TOOLS, SHOPPING_TOOLS, DIARY_TOOLS, BIRTHDAY_TOOLS, YOUTUBE_TOOLS, TRUSTED_TOOLS, CORE_LAB_TOOLS, GODSEYE_TOOLS, WORKLOG_TOOLS, ROUTINE_TOOLS);
+Object.assign(TOOLS, PERSONAL_TOOLS, DOCUMENT_TOOLS, FINANCE_TOOLS, DAILY_TOOLS, SHOPPING_TOOLS, DIARY_TOOLS, BIRTHDAY_TOOLS, YOUTUBE_TOOLS, TRUSTED_TOOLS, GODSEYE_TOOLS, WORKLOG_TOOLS, ROUTINE_TOOLS);
 
 export function enabledTools(ctx = {}) {
   return Object.values(TOOLS)
@@ -946,7 +945,7 @@ ${seen}
 const ROUTINE_BLOCKED = {
   git: /^(add|commit|push)$/, youtube: /^(post|another|skip)$/, files: /^(write|edit|undo|mkdir|move|copy|send)$/,
   update_persona: /./s, set_contact_tier: /./s, switch_brain: /./s, rebuild_memories: /./s, send_project: /./s,
-  trusted_senders: /./s, checkin_consent: /./s, sleep: /./s, background_task: /./s, core_lab: /./s, routine: /^(add|pause|resume|remove|run_now)$/,
+  trusted_senders: /./s, checkin_consent: /./s, sleep: /./s, background_task: /./s, routine: /^(add|pause|resume|remove|run_now)$/,
 };
 const routineBlocked = (name, args) => Boolean(ROUTINE_BLOCKED[name]?.test(String(args?.action || 'x')));
 

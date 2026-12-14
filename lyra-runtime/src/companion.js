@@ -19,7 +19,6 @@ import * as continuity from './continuity.js';
 import { musicAsk, musicArgsFromAsk } from './music.js';
 import { videoId as youtubeVideoId } from './theater-audio.js';
 import { theater } from './theater.js';
-import { core } from './core/index.js';
 import { timeLine, momentLabel } from './time.js';
 import * as followups from './followups.js';
 import * as portrait from './portrait.js';
@@ -189,7 +188,6 @@ export async function planTurn(history, speaker, text, tools) {
         `- youtube for your YouTube account on his channel: his answer to a reply or comment you drafted ("post it", "change it to…", "another" for a different idea, "skip"), his channel link to watch, or what's waiting.\n` +
         `- birthdays when he tells you someone's birthday or anniversary (family, friends), or asks when someone's birthday is or whose is coming up.\n` +
         `- trusted_senders when he says who can (or can't any more) send you photos, files or links, or asks who can.\n` +
-        `- core_lab for the baby mind in the Core lab: how it's doing, its stage or phrases, how much until it grows, or starting / stopping a lesson.\n` +
         `- look_at_screen when he asks you to look at his screen or at what he's working on right now ("look at my screen", "what do you think of this edit?", "can you see this?", "check this out" while at his computer).\n` +
         `- sing_song when he asks you to sing a song (a title or a song he sent) in your own voice / cover it, or to stop singing.\n` +
         `- shifts when he tells you when he works ("work Friday 6 to 2"), asks about his shifts, or sends a photo of his work schedule / rota.\n` +
@@ -241,8 +239,6 @@ export async function planTurn(history, speaker, text, tools) {
     const shortYes = low.split(/\s+/).filter(Boolean).length <= 4 && /^\W*(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|send it|do it|looks good)\b/.test(low);
     if ((yt.youtubePending() && (draftWords || shortYes)) || (/\byoutube\b/.test(low) && /\b(comment|repl|channel|viewer|draft)/.test(low))) ensure('youtube');
   } catch {}
-  // the baby mind in the Core lab (core-lab.js)
-  if (/\b(baby( mind| core)?|core ?lab|toddler|the lesson)\b/.test(low) || (/\bcore\b/.test(low) && /\b(phrases?|stage|grow|learn|progress|check)/.test(low))) ensure('core_lab');
   // who may share photos, files and links with her (trusted.js)
   if (/\b(trust(ed)?|allow|let|can|may)\b/.test(low) && /\b(send|share|give)\b.{0,40}\b(photos?|pictures?|images?|files?|links?|pdfs?|stuff)\b|\btrusted (list|senders?|people)\b/.test(low)) ensure('trusted_senders');
   // his diary and his family's birthdays (diary.js, birthdays.js)
@@ -730,26 +726,6 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   // a private thought is kept as one, so later she knows she thought it and didn't say it
   if (reply) addMessage(conversation, { role: 'assistant', name: character.main ? null : character.name, content: thought ? `(thinking to myself, not said aloud) ${reply}` : reply, tools: used.length ? used.join(', ') : null });
 
-  // Lyra Core (her own learning system) watches a teacher: drafts in secret, compares, learns. The teacher isn't
-  // Nemotron 120B (2026-11-25): one of the free small models (Bolt, Lightning, Gemma, in turn) answers the same
-  // prompt Lyra had, in the background, and the Core learns from that. Skipped on tool turns (not about how she
-  // talks) and while the free request budget is busy, so her own replies always come first.
-  if (!cue && !routine && character.main && reply && speaker.id !== 'dashboard' && !calls.length && config.brain === 'nvidia') {
-    (async () => {
-      try {
-        const { teacherReply, nvidiaCallsLastMinute } = await import('./llm.js');
-        if (nvidiaCallsLastMinute() >= 25) return;
-        const teacher = await teacherReply(messages);
-        if (!teacher) return;
-        const learned = core.observe({ speaker, text, reply: teacher.text, tools: [] });
-        if (learned) activity('core', { intent: learned.intent, closeness: Math.round(learned.score * 100), reward: learned.reward, speaker: speaker.name, teacher: teacher.model.split('/').pop() });
-        if (learned && voice) coreEcho(conversation, learned, false);
-      } catch (err) {
-        activity('error', { where: 'core', message: err.message });
-      }
-    })();
-  }
-
   if (followup && reply) followups.afterReply(followup, reply);
   if (question && reply) questions.afterReply(question, reply);
   // She's said it, so those are done.
@@ -809,30 +785,6 @@ function similarity(a, b) {
 // Someone telling her she got it wrong (continuity.js keeps it as a caution for a day).
 const CORRECTED = /\b(that'?s (not right|wrong|not true|not how)|you('re| are) wrong|you got (it|that) wrong|no,? (that'?s|it'?s) not|incorrect|wrong again|that'?s false|you'?re making (it|that|stuff) up|not what i (said|asked))\b/i;
 
-// The Core's echo (2026-11-25): in a Discord voice call, when the Core's secret draft came close to what Lyra just
-// said, the Core says its own version right after her, in its own voice (BABY_FISH_VOICE_ID), so he can hear it
-// learning. Lyra still answers first and stays in charge; tool turns and near-misses stay silent; one a minute at most.
-const ECHO_MIN = Number(process.env.CORE_ECHO_MIN || 0.7);
-const ECHO_GAP_MS = 60_000;
-let lastEcho = 0;
-async function coreEcho(conversation, learned, usedTools) {
-  if (usedTools || !learned.draft || (learned.score || 0) < ECHO_MIN || Date.now() - lastEcho < ECHO_GAP_MS) return;
-  if ((learned.score || 0) >= 0.95) return; // a word-for-word copy of what she just said: nothing new to hear
-  if (!String(conversation).startsWith('voice:')) return; // Discord calls only (the hologram has its own voice)
-  const voiceId = process.env.BABY_FISH_VOICE_ID;
-  if (!voiceId) return;
-  try {
-    const { sessions } = await import('./voice/session.js');
-    const session = sessions.get(conversation.slice('voice:'.length)) || [...sessions.values()].find((s) => s.conversation === conversation);
-    if (!session || session.destroyed) return;
-    lastEcho = Date.now();
-    activity('core', { message: `Core echo (${Math.round(learned.score * 100)}% close): ${learned.draft.slice(0, 160)}`, echo: true });
-    session.speakAs(learned.draft, { voiceId });
-  } catch (err) {
-    activity('error', { where: 'core echo', message: err.message });
-  }
-}
-
 // ---- tool gating (Amy's spec: Downloads/amy-tool-gating-spec.md) ----
 
 // Sticky tools: one the planner chose (or she claimed) that didn't succeed stays in hand for the
@@ -885,7 +837,6 @@ const CLAIMS = {
   obligations: /\b(on (my|the) (list|to-?do)|added (it|that|this) to (my|the) list|it'?s on my list)\b/i,
   youtube: /\b(i'?ve (posted|replied|commented)|(posted|replied) (it|that|on youtube)|it'?s (posted|up) on youtube|reply is (up|posted))\b/i,
   // "I checked and it still needs about 20 phrases" with no look at the lab (2026-11-25)
-  core_lab: /\bi('ve| have| just)? (checked|looked)\b.{0,80}\b(baby|core|phrases?|toddler|stage|lesson)|\b(baby|toddler)\b.{0,60}\b(needs?|has|knows) (about |around )?\d+ (more )?phrases?|\b(needs?|has|knows) (about |around )?\d+ (more )?phrases?\b.{0,40}\b(toddler|child|big kid|grow|stage)/i,
   reminder: /\b(i'?ll remind you|i will remind you|i'?ll (give you a )?(nudge|ping) you|i'?ve (set|added|scheduled) (a |the |your |that )?reminder|reminder('?s| is| has been) set|i'?ll set (it|that|a reminder|the reminder)( up)?( now)? for)\b/i,
   routine: /\b(i'?ve set (up )?(a |the |your |that )?routine|routine('?s| is| has been) (set|saved|added)|i'?ll (do|check|send|run) (this|that|it) every)\b/i,
   checkin_consent: /\b(saved (it )?(to|on) your card|on your card|got it saved|noted (it )?on your (card|profile))\b/i,

@@ -306,9 +306,6 @@ function buildRoutes(bot) {
     r('PUT', '/api/finance/(?<kind>expense|bill|account|income|transfer|adjust)/(?<id>\\d+)', async ({ params, body }) => (await import('../finance.js')).financeEdit(params.kind, 'edit', params.id, body)),
     r('DELETE', '/api/finance/(?<kind>expense|bill|account|income|transfer|adjust)/(?<id>\\d+)', async ({ params }) => (await import('../finance.js')).financeEdit(params.kind, 'delete', params.id)),
     r('PUT', '/api/finance/budget', async ({ body }) => (await import('../finance.js')).financeEdit('budget', 'set', 0, body)),
-    // Lyra Core: her own learning system's scoreboard (/core.html)
-    r('GET', '/api/core', async () => (await import('../core/index.js')).core.stats()),
-    r('POST', '/api/core/consolidate', async () => (await import('../core/index.js')).core.consolidate()),
     r('GET', '/api/life', async () => (await import('../life-view.js')).lifeView()),
     r('GET', '/api/journal', async () => {
       const { JOURNAL_DIR } = await import('../journal.js');
@@ -656,12 +653,6 @@ function buildRoutes(bot) {
     r('GET', '/api/garden', async () => (await import('../gardener.js')).gardenSnapshot()),
     r('POST', '/api/garden/scan', async () => (await import('../gardener.js')).scanGarden()),
     r('POST', '/api/garden/(?<id>\\d+)/(?<act>accept|dismiss)', async ({ params }) => (await import('../gardener.js')).decide(Number(params.id), params.act)),
-    // The Core lab page (/core-lab.html): Lyra talking with a baby mind that learns from her, live (2026-11-25)
-    r('GET', '/api/core-lab', async () => (await import('../core-lab.js')).labSnapshot()),
-    r('POST', '/api/core-lab/start', async ({ body }) => (await import('../core-lab.js')).labStart(body)),
-    r('POST', '/api/core-lab/stop', async () => (await import('../core-lab.js')).labStop()),
-    r('POST', '/api/core-lab/voices', async ({ body }) => (await import('../core-lab.js')).labVoices(body.on)),
-    r('POST', '/api/core-lab/reset', async () => (await import('../core-lab.js')).labReset()),
     // The Birthdays page (/birthdays.html): a calendar of his family's birthdays and dates (2026-11-23)
     r('GET', '/api/birthdays', async () => ({ people: (await import('../birthdays.js')).birthdaysAll() })),
     r('POST', '/api/birthdays', async ({ body }) => (await import('../birthdays.js')).birthdayPut(null, body)),

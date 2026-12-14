@@ -83,9 +83,9 @@ async function load() {
     Object.entries(l.byModel).map(([m, n]) => stat(n, `replies by ${esc(m)}`)).join('');
   $('#lastFallback').textContent = l.lastFallback ? `Last switch: ${l.lastFallback}` : '';
   const m = h.models;
-  const rows = [['Talking', m.talking], ['Talking backup', m.backup.join(', ')], ['Planning', m.planning.join(', ')], ['Eyes', m.eyes], ['Eyes backup', m.eyesBackup], ['Core teachers', m.teachers.join(', ')], ['Memory search', m.memory]];
+  const rows = [['Talking', m.talking], ['Talking backup', m.backup.join(', ')], ['Planning', m.planning.join(', ')], ['Eyes', m.eyes], ['Eyes backup', m.eyesBackup], ['Memory search', m.memory]];
   $('#models').innerHTML = '<tr><th>Job</th><th>Model</th><th>Check</th></tr>' + rows.map(([job, models]) => {
-    const res = (checked || []).filter((c) => String(models).split(', ').includes(c.model) && c.roles.some((r) => r === job || (job === 'Planning' && r === 'Planning') || (job === 'Core teachers' && r === 'Core teacher')));
+    const res = (checked || []).filter((c) => String(models).split(', ').includes(c.model) && c.roles.some((r) => r === job || (job === 'Planning' && r === 'Planning')));
     const cell = res.length ? res.map((c) => `<span class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${esc(short(c.model))} ${c.ok ? `${(c.ms / 1000).toFixed(1)} s` : esc(c.note)}</span>`).join('<br>') : '<span class="muted">not checked</span>';
     return `<tr><td>${job}</td><td>${esc(String(models).split(', ').map(short).join(', '))}</td><td>${cell}</td></tr>`;
   }).join('');

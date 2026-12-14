@@ -3,8 +3,8 @@ import path from 'node:path';
 import { DATA_DIR, ROOT, config } from './config.js';
 
 // "Her life" (dashboard /life.html) for Lyra, built from what she really has: people and memories,
-// her pressure wants, her feelings, her journal, her promises, her persona and story, and what
-// Lyra Core has learned and reasoned. Each part is read on its own; one that fails is listed with why.
+// her pressure wants, her feelings, her journal, her promises, and her persona and story.
+// Each part is read on its own; one that fails is listed with why.
 
 const readJson = (file, fallback) => {
   try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : fallback; }
@@ -63,9 +63,7 @@ function personaSections() {
 export async function lifeView() {
   const problems = [];
   const memory = await import('./memory.js');
-  const { core } = await import('./core/index.js');
-  const coreStats = await part('Lyra Core', async () => core.stats(), problems);
-  const beliefs = coreStats?.beliefs ?? [];
+  const beliefs = []; // Lyra Core was removed (2026-12-15)
   const journal = await part('journal', async () => journalEntries(), problems) ?? [];
 
   const people = await part('people', async () => {
@@ -79,7 +77,6 @@ export async function lifeView() {
       const b = bonds[id] ?? null;
       const name = c.name || b?.name || id;
       const memories = (() => { try { return memory.listMemories(id).map((m) => ({ id: m.id, text: m.content, at: m.created_at })); } catch { return []; } })();
-      // what Lyra Core has worked out about them joins what she remembers
       for (const x of beliefs.filter((x) => x.subj === name)) memories.push({ id: `core-${x.rel}-${x.obj}`, text: `${x.rel} ${x.obj} (${x.source === 'reasoned' ? `reasoned: ${x.why}` : `heard ${x.n}×`}, ${x.conf}% sure)`, at: null });
       out.push({
         id, name, username: c.username ?? null,
@@ -105,7 +102,7 @@ export async function lifeView() {
     };
     for (const e of journal) add(e.title, 1, 'journal', e.at);
     const TOPIC = { lore: 'the series', news: 'the news', music: 'music', about_her: 'herself' };
-    for (const k of coreStats?.skills ?? []) if (TOPIC[k.intent]) add(TOPIC[k.intent], k.examples, 'conversations', null);
+    for (const k of []) if (TOPIC[k.intent]) add(TOPIC[k.intent], k.examples, 'conversations', null);
     const list = [...map.values()];
     const top = Math.max(1, ...list.map((s) => s.mentions));
     return list.map((s) => ({ ...s, interest: Math.round(20 + (80 * s.mentions) / top) })).sort((a, b) => b.mentions - a.mentions).slice(0, 40);
@@ -159,23 +156,17 @@ export async function lifeView() {
     return { believes: aboutHer[0] ?? who.split(/(?<=\.)\s/).slice(0, 2).join(' '), believed_at: null, aspects };
   }, problems);
 
-  const taste = await part('taste', async () => {
-    const likes = beliefs.filter((b) => /^(likes|may like|dislikes|favourite|enjoys)/.test(b.rel));
-    return likes.length ? likes.map((b) => `${b.subj} ${b.rel} ${b.obj} (${b.conf}% sure${b.why ? `: ${b.why}` : ''})`).join('\n') : '';
-  }, problems);
 
   return {
     name: config.botName,
     at: Date.now(),
     people: people ?? [],
     subjects: subjects ?? [],
-    taste: taste ?? '',
     wants: wants ?? null,
     goals: goals ?? { open: [], insights: [], finished: [] },
     self: self ?? null,
-    direction: { overall: { aim: 'Keep remembering. Get to know the people who come to see her, and learn to speak for herself through Lyra Core.', why: `Lyra Core could have given ${coreStats?.wouldHaveHandled ?? 0}% of her recent replies by herself`, since: null }, history: [] },
+    direction: { overall: { aim: 'Keep remembering. Get to know the people who come to see her.', why: 'people come to talk to her every day', since: null }, history: [] },
     lately: { journal: journal.slice(0, 8).map((e) => ({ title: e.title, at: e.at, body: e.body.length > 400 ? `${e.body.slice(0, 400)}…` : e.body })), songs: [] },
-    core: coreStats ? { exchanges: coreStats.exchanges, handled: coreStats.wouldHaveHandled, closeness: coreStats.averageCloseness } : null,
     problems,
   };
 }
