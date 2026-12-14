@@ -78,31 +78,41 @@ function timeMismatch(time, userText) {
   return okHour && tm === m ? null : `${said[0].trim()}`;
 }
 
+// The task and schedule of a routine, checked and set on r (a new one, or one being edited); an error string if wrong
+function shape(r, { task = '', every = '', time = '', day = '', hours = 0 }, userText = '') {
+  if (!String(task).trim()) return 'Error: say what the routine should do each time (task), in his words.';
+  every = String(every || 'day').toLowerCase();
+  if (!EVERY.includes(every)) return `Error: every must be one of ${EVERY.join(', ')}.`;
+  const next = { task: String(task).trim().slice(0, 500), every, time: undefined, day: undefined, hours: undefined };
+  if (every === 'hours') {
+    next.hours = Math.round(Number(hours) || 0);
+    if (next.hours < 1 || next.hours > 168) return 'Error: hours must be between 1 and 168 (every N hours).';
+  } else {
+    const t = String(time).trim().match(/^([01]?\d|2[0-3])[:.]([0-5]\d)$/);
+    if (!t) return 'Error: time must be a 24-hour Cyprus clock time like 08:00 or 20:30.';
+    next.time = `${t[1].padStart(2, '0')}:${t[2]}`;
+    const off = timeMismatch(next.time, userText);
+    if (off) return `Error: he said "${off}", but time is ${clock(next.time)}. Pass that exact time as 24-hour HH:MM.`;
+    if (every === 'week') {
+      next.day = String(day).toLowerCase().trim();
+      if (!DAYS.includes(next.day)) return 'Error: for every week, say which day (sunday … saturday).';
+    }
+  }
+  Object.assign(r, next);
+  if (every === 'hours' && !r.created) r.created = Date.now();
+  r.next = nextRun(r);
+  return null;
+}
+
 function routineTool({ action, task = '', every = '', time = '', day = '', hours = 0, id = 0 }, ctx) {
   const d = load();
   const find = () => d.routines.find((x) => x.id === Number(id));
   if (action === 'add') {
     if (ctx?.routine) return "Error: a routine can't set up another routine.";
-    if (!String(task).trim()) return 'Error: say what the routine should do each time (task), in his words.';
     if (d.routines.length >= MAX) return `Error: there are already ${MAX} routines. Remove one first (list shows them).`;
-    every = String(every || 'day').toLowerCase();
-    if (!EVERY.includes(every)) return `Error: every must be one of ${EVERY.join(', ')}.`;
-    const r = { id: nextId(d.routines), task: String(task).trim().slice(0, 500), every, created: Date.now(), paused: false, runs: 0, by: ctx?.speaker?.name || 'Chris' };
-    if (every === 'hours') {
-      r.hours = Math.round(Number(hours) || 0);
-      if (r.hours < 1 || r.hours > 168) return 'Error: hours must be between 1 and 168 (every N hours).';
-    } else {
-      const t = String(time).trim().match(/^([01]?\d|2[0-3])[:.]([0-5]\d)$/);
-      if (!t) return 'Error: time must be a 24-hour Cyprus clock time like 08:00 or 20:30.';
-      r.time = `${t[1].padStart(2, '0')}:${t[2]}`;
-      const off = timeMismatch(r.time, ctx?.userText);
-      if (off) return `Error: he said "${off}", but time is ${clock(r.time)}. Pass that exact time as 24-hour HH:MM.`;
-      if (every === 'week') {
-        r.day = String(day).toLowerCase().trim();
-        if (!DAYS.includes(r.day)) return 'Error: for every week, say which day (sunday … saturday).';
-      }
-    }
-    r.next = nextRun(r);
+    const r = { id: nextId(d.routines), created: Date.now(), paused: false, runs: 0, by: ctx?.speaker?.name || 'Chris' };
+    const bad = shape(r, { task, every, time, day, hours }, ctx?.userText);
+    if (bad) return bad;
     d.routines.push(r);
     save(d);
     activity('routine', { message: `Routine #${r.id} set up (${scheduleText(r)}): ${r.task}` });
@@ -138,6 +148,25 @@ function routineTool({ action, task = '', every = '', time = '', day = '', hours
 
 // for the dashboard
 export const allRoutines = () => load().routines.map((r) => ({ ...r, schedule: scheduleText(r) }));
+// add or change one from the Routines page (/routines.html): the same checks as in chat
+export function addRoutine(fields) {
+  const result = routineTool({ action: 'add', ...fields }, { speaker: { name: 'Chris' } });
+  if (result.startsWith('Error')) throw new Error(result.slice(7));
+  return { ok: true, message: `Routine added. First run: ${stamp(load().routines.at(-1).next)}` };
+}
+export function editRoutine(id, fields) {
+  const d = load();
+  const r = d.routines.find((x) => x.id === Number(id));
+  if (!r) throw new Error('No such routine');
+  const copy = { ...r };
+  const bad = shape(copy, fields);
+  if (bad) throw new Error(bad.slice(7));
+  Object.assign(r, copy);
+  if (r.paused) r.next = nextRun(r);
+  save(d);
+  activity('routine', { message: `Routine #${r.id} changed on the dashboard (${scheduleText(r)}): ${r.task}` });
+  return { ok: true, message: `Saved. Next run: ${stamp(r.next)}` };
+}
 export function changeRoutine(id, what) {
   const d = load();
   const r = d.routines.find((x) => x.id === Number(id));

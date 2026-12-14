@@ -283,6 +283,16 @@ export function finishTodos(ids) {
   return done;
 }
 
+// cancel one from the dashboard's Routines page (2026-12-15)
+export function cancelReminder(id) {
+  const d = load();
+  const r = d.reminders.find((x) => x.id === Number(id) && !x.done);
+  if (!r) throw new Error('No such open reminder');
+  r.done = 'cancel';
+  save(d);
+  activity('reminder', { message: `Reminder #${r.id} cancelled on the dashboard: ${r.text}` });
+  return { ok: true, message: 'Reminder cancelled' };
+}
 export function personalSnapshot() {
   const d = load();
   return { reminders: d.reminders.filter((r) => !r.done), todos: d.todos.filter((t) => !t.done), wellbeing: d.wellbeing || {}, presence: d.presence || { away: false } };

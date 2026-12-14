@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lyra Routines</title>
+<style>
+  :root { --bg:#f6f6f8; --panel:#fff; --text:#18181b; --muted:#6b6b76; --border:#e3e3e8; --accent:#0e9fbf; --good:#1f9d55; --bad:#c43c3c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0b1116; --panel:#111b22; --text:#e6f4f8; --muted:#8aa3ad; --border:#21323c; --accent:#3fe0ff; --good:#3ddc84; --bad:#ff6b6b; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:14px 20px; border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; }
+  header a { color:var(--muted); text-decoration:none; }
+  header h1 { margin:0; font-size:18px; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 60px; display:grid; gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px 18px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  button { font:inherit; cursor:pointer; }
+  .btn { border:1px solid var(--border); background:var(--panel); color:var(--text); border-radius:8px; padding:7px 14px; font-size:14px; }
+  .btn.go { background:var(--accent); color:#001; border-color:var(--accent); }
+  .btn.small { padding:3px 10px; font-size:13px; }
+  .btn.bad { color:var(--bad); }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  textarea, input, select { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px 10px; width:100%; }
+  textarea { min-height:70px; resize:vertical; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:flex-end; }
+  .row > div { flex:1; min-width:120px; }
+  .row > div.hidden { display:none; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { padding:10px 0; border-bottom:1px solid var(--border); }
+  li:last-child { border-bottom:0; }
+  .task { font-weight:600; overflow-wrap:anywhere; }
+  .meta { font-size:13px; color:var(--muted); margin-top:2px; }
+  .meta .off { color:var(--bad); }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  li.paused .task { color:var(--muted); }
+  .result { font-size:13px; margin-top:6px; padding:6px 10px; border-left:3px solid var(--border); color:var(--muted); overflow-wrap:anywhere; }
+  .empty { color:var(--muted); padding:6px 0; }
+  .log { max-height:320px; overflow:auto; font-size:13px; }
+  .log div { padding:4px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+  .msg { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:8px 14px; border-radius:8px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:calc(100% - 32px); }
+  .msg.show { opacity:1; }
+</style>
+</head>
+<body>
+<header>
+  <a href="/">← Dashboard</a>
+  <h1>Routines</h1>
+</header>
+<main>
+  <section class="card">
+    <h2 id="formTitle">Add a routine</h2>
+    <form id="form">
+      <label for="task">What should she do each time?</label>
+      <textarea id="task" placeholder="e.g. Look at the news about AI music and send me anything new" required></textarea>
+      <div class="row">
+        <div><label for="every">How often</label>
+          <select id="every">
+            <option value="day">Every day</option>
+            <option value="weekday">Weekdays (Mon–Fri)</option>
+            <option value="weekend">Weekends (Sat–Sun)</option>
+            <option value="week">Once a week</option>
+            <option value="hours">Every few hours</option>
+            <option value="once">Just once</option>
+          </select></div>
+        <div id="dayBox" class="hidden"><label for="day">Day</label>
+          <select id="day">
+            <option value="monday">Monday</option><option value="tuesday">Tuesday</option><option value="wednesday">Wednesday</option>
+            <option value="thursday">Thursday</option><option value="friday">Friday</option><option value="saturday">Saturday</option><option value="sunday">Sunday</option>
+          </select></div>
+        <div id="timeBox"><label for="time">Time</label><input id="time" type="time" value="09:00"></div>
+        <div id="hoursBox" class="hidden"><label for="hours">Every how many hours</label><input id="hours" type="number" min="1" max="168" value="6"></div>
+      </div>
+      <div class="row">
+        <button class="btn go" type="submit" id="save">Add routine</button>
+        <button class="btn" type="button" id="cancelEdit" hidden>Cancel</button>
+      </div>
+      <div class="hint">Cyprus time. She does it on her own and sends you the result as a Discord DM. In a routine she won't post anything, message anyone or change files: she asks you first.</div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 id="listTitle">Her routines</h2>
+    <ul id="list"><li class="empty">Loading…</li></ul>
+  </section>
+
+  <section class="card">
+    <h2 id="remTitle">Your reminders</h2>
+    <ul id="reminders"><li class="empty">Loading…</li></ul>
+    <div class="hint">One-off reminders. Ask her in chat to set one ("remind me at 6pm to call the garage").</div>
+  </section>
+
+  <section class="card">
+    <h2>What she did lately</h2>
+    <div class="log" id="work"></div>
+  </section>
+</main>
+<div class="msg" id="msg"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(t) { const m = $('#msg'); m.textContent = t; m.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => m.classList.remove('show'), 3000); }
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const when = (ts) => ts ? new Date(ts).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+
+// the form: which fields show for "how often"
+function showFields() {
+  const e = $('#every').value;
+  $('#dayBox').classList.toggle('hidden', e !== 'week');
+  $('#timeBox').classList.toggle('hidden', e === 'hours');
+  $('#hoursBox').classList.toggle('hidden', e !== 'hours');
+}
+$('#every').onchange = showFields;
+
+let editing = null; // the id being changed, or null when adding
+let routines = [];
+function startEdit(r) {
+  editing = r.id;
+  $('#task').value = r.task;
+  $('#every').value = r.every;
+  if (r.day) $('#day').value = r.day;
+  if (r.time) $('#time').value = r.time;
+  if (r.hours) $('#hours').value = r.hours;
+  showFields();
+  $('#formTitle').textContent = `Change routine #${r.id}`;
+  $('#save').textContent = 'Save changes';
+  $('#cancelEdit').hidden = false;
+  $('#form').scrollIntoView({ behavior: 'smooth' });
+  $('#task').focus();
+}
+function stopEdit() {
+  editing = null;
+  $('#form').reset();
+  $('#time').value = '09:00';
+  showFields();
+  $('#formTitle').textContent = 'Add a routine';
+  $('#save').textContent = 'Add routine';
+  $('#cancelEdit').hidden = true;
+}
+$('#cancelEdit').onclick = stopEdit;
+
+$('#form').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { task: $('#task').value.trim(), every: $('#every').value, time: $('#time').value, day: $('#day').value, hours: Number($('#hours').value) };
+  if (!body.task) return toast('Say what she should do.');
+  $('#save').disabled = true;
+  try {
+    const res = editing ? await api('PUT', `/api/routines/${editing}`, body) : await api('POST', '/api/routines', body);
+    toast(res.message || 'Saved');
+    stopEdit();
+    load();
+  } catch (err) { toast(err.message); }
+  $('#save').disabled = false;
+};
+
+async function load() {
+  const [d, p] = await Promise.all([api('GET', '/api/routines'), api('GET', '/api/personal').catch(() => ({ reminders: [] }))]);
+  routines = d.routines;
+  $('#listTitle').textContent = routines.length ? `Her routines (${routines.length})` : 'Her routines';
+  $('#list').innerHTML = routines.length ? routines.map((r) => `<li class="${r.paused ? 'paused' : ''}" data-id="${r.id}">
+    <div class="task">#${r.id} ${esc(r.task)}</div>
+    <div class="meta">${esc(r.schedule)} · ${r.paused ? 'paused' : `next ${esc(when(r.next))}`}${r.lastRun ? ` · last ran ${esc(when(r.lastRun))}${r.lastOk === false ? ' <span class="off">(failed)</span>' : ''}` : ' · not run yet'}</div>
+    ${r.lastResult ? `<div class="result">${esc(r.lastResult)}</div>` : ''}
+    <div class="acts">
+      <button class="btn small" data-act="run">Run now</button>
+      <button class="btn small" data-act="edit">Change</button>
+      <button class="btn small" data-act="${r.paused ? 'resume' : 'pause'}">${r.paused ? 'Resume' : 'Pause'}</button>
+      <button class="btn small bad" data-act="remove">Remove</button>
+    </div></li>`).join('') : '<li class="empty">No routines yet. Add one above, or ask her in chat.</li>';
+
+  const rem = (p.reminders || []).slice().sort((a, b) => a.due - b.due);
+  $('#remTitle').textContent = rem.length ? `Your reminders (${rem.length})` : 'Your reminders';
+  $('#reminders').innerHTML = rem.length ? rem.map((r) => `<li data-rid="${r.id}">
+    <div class="task">${esc(r.text)}</div>
+    <div class="meta">${esc(when(r.due))}${r.times ? ` · reminded ${r.times}×, not answered yet` : ''}</div>
+    <div class="acts"><button class="btn small bad" data-act="cancel-reminder">Cancel</button></div></li>`).join('') : '<li class="empty">No reminders set.</li>';
+
+  $('#work').innerHTML = d.work.length ? d.work.map((e) => `<div>${esc(when(e.at))} · <b>${esc(e.tool)}${e.action ? ' ' + esc(e.action) : ''}</b>${e.what ? ': ' + esc(e.what) : ''}${e.result ? ' → ' + esc(e.result) : ''}</div>`).join('') : '<div class="empty">Nothing logged yet.</div>';
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'cancel-reminder') {
+    if (!confirm('Cancel this reminder?')) return;
+    try { toast((await api('DELETE', `/api/reminders/${b.closest('li').dataset.rid}`)).message); load(); } catch (err) { toast(err.message); }
+    return;
+  }
+  const id = Number(b.closest('li').dataset.id);
+  const r = routines.find((x) => x.id === id);
+  if (act === 'edit') return startEdit(r);
+  if (act === 'remove' && !confirm(`Remove routine #${id}?\n\n${r?.task ?? ''}`)) return;
+  b.disabled = true;
+  try {
+    await api('POST', `/api/routines/${id}/${act}`);
+    toast({ run: 'Running it within a minute. The result comes to you by DM.', pause: 'Paused', resume: 'Back on', remove: 'Removed' }[act]);
+    if (act === 'remove' && editing === id) stopEdit();
+  } catch (err) { toast(err.message); }
+  load();
+});
+
+showFields();
+load().catch((err) => toast(`Couldn't load: ${err.message}`));
+setInterval(() => { if (!document.hidden && !editing) load().catch(() => {}); }, 20000);
+</script>
+</body>
+</html>

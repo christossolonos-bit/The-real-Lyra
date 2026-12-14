@@ -18,7 +18,7 @@ import { portrait, rewritePortrait } from '../portrait.js';
 import { rhythms } from '../rhythms.js';
 import { reactions } from '../reactions.js';
 import { allQuestions, dropQuestion } from '../questions.js';
-import { allRoutines, changeRoutine } from '../routines.js';
+import { allRoutines, changeRoutine, addRoutine, editRoutine } from '../routines.js';
 import { recentWork } from '../worklog.js';
 import { sttEngine, transcribeSpeech } from '../voice/stt.js';
 import * as pcMic from '../voice/pcMic.js';
@@ -340,6 +340,10 @@ function buildRoutes(bot) {
     // Routines (routines.js) and her work log (worklog.js)
     r('GET', '/api/routines', () => ({ routines: allRoutines(), work: recentWork({ days: 7, limit: 60 }) })),
     r('POST', '/api/routines/(?<id>\\d+)/(?<what>pause|resume|run|remove)', ({ params }) => changeRoutine(params.id, params.what)),
+    // the Routines page (/routines.html): add and change routines, see and cancel his reminders
+    r('POST', '/api/routines', ({ body }) => addRoutine(body || {})),
+    r('PUT', '/api/routines/(?<id>\\d+)', ({ params, body }) => editRoutine(params.id, body || {})),
+    r('DELETE', '/api/reminders/(?<id>\\d+)', async ({ params }) => (await import('../personal.js')).cancelReminder(params.id)),
     r('GET', '/api/memories/(?<userId>\\w+)', ({ params }) => memory.listMemories(params.userId)),
     r('POST', '/api/memories/(?<userId>\\w+)', async ({ params, body }) => {
       if (!body.content?.trim()) throw Object.assign(new Error('content is required'), { status: 400 });
