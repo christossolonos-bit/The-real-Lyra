@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 import * as mind from "./mind.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -285,6 +286,27 @@ async function careTick() {
 }
 setInterval(() => careTick().catch(() => {}), 60e3).unref?.();
 
+// She's on only while one of her pages is open (2026-12-16, Chris: "when i close the browser page and dashboard i want
+// the discord also to stop... only work when i leave her on"). The hologram page and every dashboard page hold a live
+// connection here (/api/events, /api/presence); once none has been open for 30 s, stop-lyra.ps1 puts all of her to
+// sleep: mind, Discord, ears and this server. A reload or moving between pages comes back well inside that.
+// LYRA_KEEP_RUNNING=1 in .env keeps her on with no page open.
+let present = 0, seenPage = false, sleepTimer = null;
+function presence(delta) {
+  present = Math.max(0, present + delta);
+  if (present > 0) { seenPage = true; clearTimeout(sleepTimer); sleepTimer = null; return; }
+  if (!seenPage || sleepTimer || process.env.LYRA_KEEP_RUNNING === "1") return;
+  sleepTimer = setTimeout(() => {
+    sleepTimer = null;
+    if (present > 0) return;
+    console.log(`[${clock()}] all her pages are closed: putting Lyra to sleep`);
+    // stop-lyra.ps1 leaves the process that started it alone, so this server closes itself once the script is done
+    const stop = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(ROOT, "stop-lyra.ps1")], { stdio: "ignore", windowsHide: true });
+    stop.on("exit", () => process.exit(0));
+    stop.on("error", (e) => { console.log("[sleep] stop-lyra.ps1 didn't run:", e.message); process.exit(0); });
+  }, 30e3);
+}
+
 const routes = {
   // someone opens the page / says hello
   "POST /api/hello": async (b) => {
@@ -436,7 +458,15 @@ http.createServer(async (req, res) => {
   if (url.pathname === "/api/events") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
     res.write(`data: ${JSON.stringify({ type: "ears", connected: earsConnected(), micOn: ears.micOn })}\n\n`);
-    clients.add(res); req.on("close", () => clients.delete(res));
+    clients.add(res); presence(1); req.on("close", () => { clients.delete(res); presence(-1); });
+    return;
+  }
+  // a dashboard page (on her mind's own address) saying it's open: kept open for as long as the page is
+  if (url.pathname === "/api/presence") {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "Access-Control-Allow-Origin": "*" });
+    res.write(": open\n\n");
+    const beat = setInterval(() => res.write(": beat\n\n"), 25e3);
+    presence(1); req.on("close", () => { clearInterval(beat); presence(-1); });
     return;
   }
   if (url.pathname.startsWith("/audio/")) return serveFile(res, AUDIO, url.pathname.slice(6));

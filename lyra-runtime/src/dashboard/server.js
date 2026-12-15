@@ -1004,7 +1004,12 @@ async function serveStatic(res, pathname) {
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base)) return send(res, 403, { error: 'Forbidden' });
   try {
-    const data = await readFile(file);
+    let data = await readFile(file);
+    // every dashboard page tells her hologram server it's open, so closing all her pages puts her to sleep
+    // (companion/src/server.js presence). Not the recorder: that's her own hidden browser, always open.
+    if (!creator && file.endsWith('.html') && !file.endsWith('recorder.html')) {
+      data = String(data).replace(/<\/body>/i, `<script>try { new EventSource('http://localhost:${process.env.HOLOGRAM_PORT || 8770}/api/presence'); } catch {}</script></body>`);
+    }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
     res.end(data);
   } catch {
