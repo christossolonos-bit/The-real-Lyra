@@ -946,6 +946,8 @@ const ROUTINE_BLOCKED = {
   git: /^(add|commit|push)$/, youtube: /^(post|another|skip)$/, files: /^(write|edit|undo|mkdir|move|copy|send)$/,
   update_persona: /./s, set_contact_tier: /./s, switch_brain: /./s, rebuild_memories: /./s, send_project: /./s,
   trusted_senders: /./s, checkin_consent: /./s, sleep: /./s, background_task: /./s, routine: /^(add|pause|resume|remove|run_now)$/,
+  reminder: /^(set|cancel|done)$/, todo: /^(add|done|remove)$/, idea: /^note$/, shopping: /^(add|done|remove|clear|send)$/, diary: /^write$/,
+  birthdays: /^(add|remove)$/, shifts: /^(add|from_photo|remove|name|remind_before)$/, day: /^(?!(brief|weather)$)/, wellbeing: /./s, presence: /./s,
 };
 const routineBlocked = (name, args) => Boolean(ROUTINE_BLOCKED[name]?.test(String(args?.action || 'x')));
 

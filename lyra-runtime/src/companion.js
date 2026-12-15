@@ -321,7 +321,7 @@ function felt(m, name) {
 }
 
 // thought: a private thought (the hologram's quiet moments, 2026-11-25): not spoken, kept marked as a thought
-export async function respond({ conversation, speaker, text, voice = false, onSentence, onSearching, systemExtra, character = mainCharacter(), cue, discord = {}, due, seen = '', thought = false, routine = 0 }) {
+export async function respond({ conversation, speaker, text, voice = false, onSentence, onSearching, systemExtra, character = mainCharacter(), cue, discord = {}, due, seen = '', thought = false, routine = 0, planText = '' }) {
   // Continuity: when this person and this conversation were last active (read before updating).
   const speakerLastSeen = listContacts().find((c) => c.user_id === speaker.id)?.last_seen ?? null;
   const convLastActive = continuity.touch(conversation);
@@ -497,7 +497,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   const available = enabledTools(toolCtx);
   // Shot one: decide what, if anything, to do. Banter cues never take actions.
   const actions = available.filter((t) => !ALWAYS.includes(t.function.name));
-  const plan = cue || !actions.length ? { search: null, tools: [] } : await planTurn(history, speaker, text, actions);
+  const plan = cue || !actions.length ? { search: null, tools: [] } : await planTurn(history, speaker, planText || text, actions);
   // "I'm at the supermarket": his shopping list goes to his phone before she answers (shopping.js; left to her, she
   // picked the wrong action or said she couldn't, 2026-11-23)
   let shopPrefired = false;

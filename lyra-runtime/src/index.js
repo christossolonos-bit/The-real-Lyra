@@ -115,10 +115,11 @@ activity('sleep', { message: 'Sleep cycles armed' });
     const user = await bot.client.users.fetch(owner);
     const dm = await user.createDM();
     const files = [];
-    const reply = await respond({
+    const turn = () => respond({
       conversation: `routine:${r.id}`,
       speaker: { id: owner, name: 'Chris', username: user.username },
       text: runText(r),
+      planText: r.task, // the planner picks tools for the job itself, not for the instructions around it
       routine: r.id,
       discord: {
         client: bot.client,
@@ -127,9 +128,17 @@ activity('sleep', { message: 'Sleep cycles armed' });
         notify: (text) => dm.send({ content: String(text).slice(0, 1900), allowedMentions: { parse: [] } }).catch(() => {}),
       },
     });
-    const text = String(reply || '').trim();
+    let text = String(await turn() || '').trim();
+    // she did the work but wrote nothing (2026-12-15, the 1am run): once more
+    if (!text && !files.length) {
+      activity('routine', { message: `Routine #${r.id} came back empty; trying once more` });
+      text = String(await turn() || '').trim();
+    }
     if (!text && !files.length) throw new Error('she wrote nothing for it');
-    await dm.send({ content: `🔁 Routine #${r.id}: ${text || 'done'}`.slice(0, 1990), files, allowedMentions: { parse: [] } });
+    const content = `🔁 Routine #${r.id}: ${text || 'done'}`.slice(0, 1990);
+    await dm.send({ content, files, allowedMentions: { parse: [] } });
+    // ...and it's part of his DM with her, so his answer ("yes") knows what she asked (2026-12-15)
+    try { (await import('./memory.js')).addMessage(`text:${dm.id}`, { role: 'assistant', content }); } catch (err) { activity('error', { where: 'routine dm history', message: err.message }); }
     return text;
   });
 }

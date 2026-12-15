@@ -140,6 +140,7 @@ function routineTool({ action, task = '', every = '', time = '', day = '', hours
   if (action === 'run_now') {
     r.next = Date.now();
     r.paused = false;
+    r.manual = true;
     save(d);
     return `Routine #${r.id} will run in the next minute; the result comes to him by DM. Tell him so.`;
   }
@@ -174,7 +175,7 @@ export function changeRoutine(id, what) {
   if (what === 'remove') d.routines = d.routines.filter((x) => x !== r);
   else if (what === 'pause') r.paused = true;
   else if (what === 'resume') { r.paused = false; r.next = nextRun(r); }
-  else if (what === 'run') { r.paused = false; r.next = Date.now(); }
+  else if (what === 'run') { r.paused = false; r.next = Date.now(); r.manual = true; }
   else throw new Error('Unknown change');
   save(d);
   return { ok: true };
@@ -184,7 +185,9 @@ export function changeRoutine(id, what) {
 export function runText(r) {
   return `Routine #${r.id}, which Chris set up (${scheduleText(r)}): "${r.task}". ` +
     "He isn't here: this runs on its own. Do it now with your tools, then write him a short Discord message with the result, in your own words. " +
-    (r.runs ? 'You did this before (your earlier runs are above): say what is new since then; if nothing is new or worth his time, say so in one short line. ' : 'This is its first run, so give him the result as it is now (there is no earlier run to compare with). ') +
+    `It's now ${stamp(Date.now())}${r.manual ? ', and he started this run himself with Run now' : ''}: say that time if you mention when it ran, never the scheduled time. ` +
+    (r.okRuns ? 'You did this before (your earlier runs are above): say what is new since then; if nothing is new or worth his time, say so in one short line. ' : 'This is its first run, so give him the result as it is now (there is no earlier run to compare with). ') +
+    'Finish with the message itself: the tools are only to get the facts. Keep to what this routine is for: no morning brief, greetings for the time of day, reminders or questions about his day. ' +
     "Don't post anything publicly, message anyone else, push code or change settings in a routine: if the task needs that, get it ready and ask him in the message.";
 }
 
@@ -223,6 +226,8 @@ export function startRoutines(run) {
       r.lastOk = ok;
       r.lastResult = summary.slice(0, 300);
       r.runs = (r.runs || 0) + 1;
+      if (ok) r.okRuns = (r.okRuns || 0) + 1;
+      delete r.manual;
       if (r.every === 'once') fresh.routines = fresh.routines.filter((x) => x !== r);
       else r.next = nextRun(r, Math.max(Date.now(), startedAt + 60_000));
       save(fresh);
