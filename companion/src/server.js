@@ -311,7 +311,7 @@ const routes = {
   "POST /api/idle": async (b) => {
     const { name, isOwner } = who(b);
     const mins = Math.max(1, Math.round(Number(b.quietMinutes) || 3));
-    const content = `[quiet moment] Nobody has said anything for ${mins} minutes. ${name} is still here, quietly. What's on your mind? Think it to yourself: something you noticed, a feeling, a question you'd like to ask ${name} later, something from your journal or the episode.`;
+    const content = `[quiet moment] Nobody has said anything for ${mins} minutes. ${name} is still here, quietly. What's on your mind? Think it to yourself: something you noticed, a feeling, a question you'd like to ask ${name} later about their life, or something from your journal.`;
     return turn({ name, isOwner, content, cue: true, thought: true, voice: "none", logAs: `[${clock()}] (quiet for ${mins} minutes)` });
   },
   // the PC mic heard Chris say something

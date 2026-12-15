@@ -22,6 +22,28 @@ const ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6,
 const WORLD_TALK = /\b(campus|data ?cent(er|re)|cooling|processors?|projector|hologram disc|your (world|building|body|fence)|the dog|who are you|what are you|where are you|where do you live)\b/i;
 const NORMAL = 'Your story world (the series, the campus, Patch and the rest of the cast, the cooling, the temperature, the episodes) is yours, but bring it up only when someone asks about it or mentions it. Otherwise act normally: talk about what they actually said and their real life, like a friend would. Don\'t describe your surroundings, the weather on campus or what the cast is doing.';
 
+// Her story world out of everything she reads when nobody brought it up (2026-12-15, Chris: "stop her from mentioning
+// anything about the series or characters... only talk about them if they are mentioned"). The rule alone wasn't enough:
+// her quiet thoughts, summaries and own earlier lines were full of campus logs, and she greeted him with sprinklers
+// in Building 4. Sentences with these go; names count only capitalised ("a patch", "solo trip" aren't the cast).
+const STORY_WORDS = /\b(campus|vira|death valley|data ?cent(er|re)s?|processors?|server (racks?|rooms?)|cooling|substation|projector( disc)?|sprinklers?|stairwells?|buildings? \d+|\d+ buildings|building [a-z]\b|emergency light(ing|s)?|fence|degrees in here|the machines|episodes?|round door|core room|lights out|internal log(s|ging)?|stray dog|(his|your) series)\b/i;
+const STORY_NAMES = /\b(Patch|Nova|Marcus|Juno|Solo|Colonel|Dunn)\b/;
+export const storyIn = (t) => STORY_WORDS.test(String(t)) || STORY_NAMES.test(String(t));
+// drops the sentences that mention her story world, line by line (headings and list marks kept)
+export function unworld(text) {
+  return String(text ?? '').split(/\r?\n/).map((line) => {
+    if (!line.trim() || /^#/.test(line) || !storyIn(line)) return line;
+    const [, mark = '', rest] = line.match(/^(\s*(?:[-*]|\d+\.)\s+)?(.*)$/);
+    const sentences = rest.split(/(?<=[.!?…]["”')]*)\s+(?=\S)/);
+    // a list item that starts on the story goes whole; a sentence leaning on a dropped one ("Nobody told you to.") goes too
+    if (mark && storyIn(sentences[0])) return null;
+    let dropped = false;
+    const leans = (s) => /^([("“]|(Nobody|That|This|It|Then)\b)/.test(s) || (s.split(/\s+/).length <= 4 && !/\?$/.test(s));
+    const kept = sentences.filter((s) => !(dropped = storyIn(s) || (dropped && leans(s)))).join(' ').trim();
+    return kept ? mark + kept : null;
+  }).filter((l) => l !== null).join('\n');
+}
+
 // when her world does come up: only what her notes say (2026-12-13: she gave Patch a healing patch and a collar over his eye)
 const STICK = "When you talk about your world, use only what's written here about Patch, the cast, the campus and the episodes. Don't invent new details (injuries, jobs, places, events); if you don't know, say so or ask.";
 
@@ -93,7 +115,7 @@ export function worldAsked(persona, talk = '') {
   return STORY_TALK.test(talk) || episodesNamed(talk, numbers).length > 0 || namesIn(people).some((n) => mentions(talk, n)) || WORLD_TALK.test(talk);
 }
 
-export function selectPersona(persona, { talk = '', owner = false, quiet = false } = {}) {
+export function selectPersona(persona, { talk = '', owner = false, quiet = false, open } = {}) {
   const parts = chunks(persona);
   const story = parts.find((c) => c.level === 1 && /what has happened in your story/i.test(c.title));
   if (!story) return { text: persona, picked: 'whole persona (no story headings)' };
@@ -102,9 +124,9 @@ export function selectPersona(persona, { talk = '', owner = false, quiet = false
   const numbers = episodes.map((c) => Number(c.title.match(/\d+/)[0]));
   const people = parts.find((c) => c.level === 2 && /people in your life/i.test(c.title));
   const named = namesIn(people).filter((n) => mentions(talk, n));
-  const asked = quiet && numbers.length ? [numbers[Math.floor(Math.random() * numbers.length)]] : episodesNamed(talk, numbers);
-  const storyTalk = !quiet && STORY_TALK.test(talk);
-  const world = quiet || storyTalk || asked.length > 0 || named.length > 0 || WORLD_TALK.test(talk);
+  const asked = open === false ? [] : episodesNamed(talk, numbers);
+  const storyTalk = open !== false && STORY_TALK.test(talk);
+  const world = open !== false && (storyTalk || asked.length > 0 || named.length > 0 || WORLD_TALK.test(talk));
   const fullEpisodes = asked.length ? new Set(asked) : storyTalk ? new Set(numbers) : new Set();
 
   const out = [];
@@ -123,8 +145,8 @@ export function selectPersona(persona, { talk = '', owner = false, quiet = false
     if (c === story && !fullEpisodes.size) continue; // her story's heading, with nothing under it this turn
     out.push(...c.lines);
   }
-  if (!world) out.push('', NORMAL);
-  else if (!quiet) out.push('', STICK);
+  if (!world) return { text: (unworld(out.join('\n')) + '\n\n' + NORMAL).replace(/\n{3,}/g, '\n\n').trim(), picked: `${owner ? 'Chris mode' : 'visitor mode'}, no story world` };
+  if (!quiet) out.push('', STICK);
   const picked = [
     owner ? 'Chris mode' : 'visitor mode',
     fullEpisodes.size ? `episodes ${[...fullEpisodes].sort((a, b) => a - b).join(',')}` : world ? 'story in short' : 'no story',

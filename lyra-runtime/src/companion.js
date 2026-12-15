@@ -27,7 +27,7 @@ import { reactionLine } from './reactions.js';
 import { rightNow } from './rhythms.js';
 import * as questions from './questions.js';
 import { noteOwnerTurn, presenceLine } from './personal.js';
-import { selectPersona, worldAsked } from './selective.js';
+import { selectPersona, worldAsked, storyIn, unworld } from './selective.js';
 
 const VOICE_STYLE = `You are speaking out loud in a voice call. Keep replies short and conversational (usually 1-3 sentences). No markdown, lists, emoji, code blocks, or URLs, and no stage directions (no *pause*, (quietly), "pauses slowly"): everything you write is read aloud by a text-to-speech voice, so show a pause with "..." and a tone with your words. The user's words come from speech recognition and may contain mistakes; infer what they meant.`;
 
@@ -78,9 +78,14 @@ function ageLine() {
   return `You've been talking with people for ${span}, since ${new Date(firstMessageAt()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. Nothing anyone told you is older than that, so never say "months ago" or "years ago". When a memory doesn't say when, don't put a time on it, and don't claim someone forgot something or that you noticed it days ago unless a memory says so.`;
 }
 
-function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra, character, tools, inHand, talk = '', quiet = false }) {
+function systemPrompt({ voice, speaker, perms, memories, others, earlier, extra, character, tools, inHand, talk = '', quiet = false, story = true }) {
   // Selective prompting (selective.js): her own persona cut to what this talk needs; cast characters stay whole
-  const persona = character.main ? selectPersona(character.persona, { talk, owner: Boolean(perms.owner), quiet }).text : character.persona;
+  const persona = character.main ? selectPersona(character.persona, { talk, owner: Boolean(perms.owner), quiet, open: story }).text : character.persona;
+  // nobody brought up her story: no series talk in what she remembers or her summaries either
+  if (!story) {
+    memories = memories.filter((m) => !storyIn(m.content));
+    earlier = earlier && unworld(earlier);
+  }
   const parts = [
     character.main
       ? `You are ${character.name}, a companion who hangs out with people on Discord.`
@@ -408,6 +413,20 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
       ? { role: 'assistant', content: m.content }
       : { role: 'user', content: `[${author}]: ${m.content}` };
   });
+  // Her story world only when someone brings it up (2026-12-13, 2026-12-15): their last couple of lines and this message
+  // decide it (not hers, or one slip of hers would keep it going). Her greetings and quiet thoughts count too: they used
+  // to skip the rule, and a greeting gave him sprinklers in Building 4. When it's closed her own earlier lines lose
+  // their story sentences, so she doesn't copy them.
+  const storyOpen = !character.main || worldAsked(character.persona, [...history.filter((m) => m.role === 'user' && !/^\(Earlier/.test(String(m.content))).slice(-2).map((m) => (typeof m.content === 'string' ? m.content : '')), cue ? '' : text].join('\n'));
+  if (!storyOpen) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const m = history[i];
+      if (m.role !== 'assistant' || typeof m.content !== 'string' || !storyIn(m.content)) continue;
+      const kept = unworld(m.content).trim();
+      if (kept) m.content = kept;
+      else history.splice(i, 1);
+    }
+  }
   // Her same little campus scene over and over (Chris, 2026-12-09: "she keeps repeating her situation about cooling
   // system and Patch"). In a call she'd answer every "how are you" with Patch asleep on the cooling grate, 68 degrees,
   // the campus quiet, Nova pacing: she sees her own earlier lines and copies them. Once a scene detail is in her last
@@ -419,7 +438,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
       systemExtra = [systemExtra, `Lately you keep opening with the same scene (${used.join('; ')}). Leave all of that out this time: no campus status, no Patch, no temperature, no hum, no who's walking where. Answer what they actually said and turn to them. If they ask how you are, say how you feel or something new in a line, not the scene.`].filter(Boolean).join('\n\n');
     }
   }
-  if (thoughts.length) systemExtra = [systemExtra, `Your own private thoughts lately (you thought them; you never said them out loud, and nobody heard them): ${thoughts.map((t) => `"${t.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' / ')}. Mention one only if it fits or someone asks what you were thinking.`].filter(Boolean).join('\n\n');
+  const recentThoughts = storyOpen ? thoughts : thoughts.filter((t) => !storyIn(t));
+  if (recentThoughts.length) systemExtra = [systemExtra, `Your own private thoughts lately (you thought them; you never said them out loud, and nobody heard them): ${recentThoughts.map((t) => `"${t.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' / ')}. Mention one only if it fits or someone asks what you were thinking.`].filter(Boolean).join('\n\n');
 
   // A follow-up that's due (followups.js): something they mentioned earlier is over by now, so she checks in once.
   const followup = !cue && !routine && perms.remember ? followups.dueFor(speaker.id) : null;
@@ -444,8 +464,10 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   if (!cue && !perms.owner) userContent += `\n\n(This message is from ${speaker.name}, not Chris. Answer ${speaker.name} directly, speaking to them as "you"; don't talk about them to Chris.)`;
   // her story world only when someone brings it up (2026-12-13, Chris): said next to the message too, since "how are you"
   // still got the campus from the system prompt alone. Their last couple of lines count (not hers, or one slip of hers would keep the story going), so a story chat can carry on.
-  if (!cue && !thought && character.main && !worldAsked(character.persona, [...history.filter((m) => m.role === 'user').slice(-2).map((m) => (typeof m.content === 'string' ? m.content : '')), text].join('\n'))) {
-    userContent += '\n\n(Answer as yourself, normally. Nobody has asked about your story world, so leave out the campus, Patch, the cast, the cooling and the temperature. If they ask how you are, say how you feel or what you have been thinking about.)';
+  if (!storyOpen && !routine) {
+    userContent += cue
+      ? '\n\n(Be yourself, normally. Nobody has brought up your story world, so leave out the series, the campus and everything in it, the cast and the episodes: talk about them, their day and their real life, or how you feel.)'
+      : '\n\n(Answer as yourself, normally. Nobody has asked about your story world, so leave out the series, the campus, Patch, the cast, the cooling and the temperature. If they ask how you are, say how you feel or what you have been thinking about.)';
   }
   // next to their message, where she can't miss it (in the system prompt she skipped it)
   if (followup) userContent += `\n\n(${followups.followupLine(followup)})`;
@@ -476,7 +498,8 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
   // (a quiet-moment thought: what she said or thought lately, so it's something new; any other cue, like a greeting,
   // only what she said, so she isn't steered into another thought)
   if (!process.env.NO_ANTIREPEAT && cue && recentMine.length) {
-    const lately = thought ? recentMine.slice(-6) : recentMine.filter((m) => !/^\(thinking to myself/i.test(String(m))).slice(-3);
+    const lately = (thought ? recentMine.slice(-6) : recentMine.filter((m) => !/^\(thinking to myself/i.test(String(m))).slice(-3))
+      .map((m) => (storyOpen ? m : unworld(String(m)).trim())).filter(Boolean);
     if (lately.length) userContent += thought
       ? `\n\n(What you said or thought lately, newest last: ${lately.map(short).join(' / ')}. This time, pick something different from all of those: another subject, another image, other words.)`
       : `\n\n(What you said lately, newest last: ${lately.map(short).join(' / ')}. Don't repeat those.)`;
@@ -621,7 +644,7 @@ export async function respond({ conversation, speaker, text, voice = false, onSe
     // Her abilities are described from everything she's allowed (`available`), not just this turn's
     // tools, or on plain chat turns she'd believe she can't make files at all. Selective prompting (2026-11-28):
     // only this turn's tools in full, the rest as one line each, and only the parts of her persona this talk needs.
-    { role: 'system', content: systemPrompt({ voice, speaker, perms, memories, others, earlier: summaryContext(conversation), extra: systemExtra, character, tools: available, inHand: ABILITIES_ASK.test(text) ? null : tools, talk: [...history.slice(-3).map((m) => (typeof m.content === 'string' ? m.content : '')), text].join('\n'), quiet: /^\s*\(?\[quiet moment\]/.test(String(text || '')) }) },
+    { role: 'system', content: systemPrompt({ voice, speaker, perms, memories, others, earlier: summaryContext(conversation), extra: systemExtra, character, tools: available, inHand: ABILITIES_ASK.test(text) ? null : tools, talk: [...history.slice(-3).map((m) => (typeof m.content === 'string' ? m.content : '')), text].join('\n'), quiet: /^\s*\(?\[quiet moment\]/.test(String(text || '')), story: storyOpen }) },
     ...history,
     { role: 'user', content: userContent },
   ];
